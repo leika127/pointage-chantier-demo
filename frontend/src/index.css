@@ -1,0 +1,71 @@
+@import 'tailwindcss';
+
+/* On désactive les thèmes intégrés de daisyUI (dont le mode sombre automatique). */
+@plugin "daisyui" {
+  themes: false;
+}
+
+/* Thème de démonstration (couleurs neutres). */
+@plugin "daisyui/theme" {
+  name: 'demo';
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  /* Fonds de la page : blanc, puis 2 gris bleutés très clairs */
+  --color-base-100: #ffffff;
+  --color-base-200: #f2f5f6;
+  --color-base-300: #e1e8ea;
+  --color-base-content: #1b1b19;
+
+  /* Couleurs du logo de démo */
+  --color-primary: #2a7f8f; /* bleu canard */
+  --color-primary-content: #ffffff;
+  --color-secondary: #3d4a5c; /* gris ardoise */
+  --color-secondary-content: #ffffff;
+  --color-accent: #b5dbe0; /* bleu pâle */
+  --color-accent-content: #1b1b19;
+  --color-neutral: #1b1b19; /* noir */
+  --color-neutral-content: #ffffff;
+
+  /* Couleurs des messages */
+  --color-info: #3a7ca5;
+  --color-info-content: #ffffff;
+  --color-success: #2e7d32;
+  --color-success-content: #ffffff;
+  --color-warning: #e0a100;
+  --color-warning-content: #1b1b19;
+  --color-error: #d32f2f;
+  --color-error-content: #ffffff;
+
+  /* Arrondis et tailles */
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Impression : on n'imprime que le récapitulatif (classe zone-impression). */
+@media print {
+  header,
+  main > *:not(:has(.zone-impression)) {
+    display: none;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .zone-impression,
+  .zone-impression * {
+    visibility: visible;
+  }
+  .zone-impression {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+}

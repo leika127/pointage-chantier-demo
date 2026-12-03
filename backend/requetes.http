@@ -1,0 +1,1035 @@
+@url = http://localhost:3001/api
+@jetonOuvrier = {{connexionOuvrier.response.body.$.jeton}}
+@jetonSecretaire = {{connexionSecretaire.response.body.$.jeton}}
+
+# =====================================================================
+# MODE D'EMPLOI
+# 1. Lancer d'abord les deux connexions de la section CONNEXION
+#    (« Connexion de la secrétaire » et « Connexion d'Alex »).
+# 2. Les jetons sont ensuite réutilisés automatiquement par les autres tests.
+# 3. Les jetons expirent au bout de 12 heures, ou au redémarrage de VS Code :
+#    il suffit alors de relancer les deux connexions.
+# =====================================================================
+
+
+########## CONNEXION ##########
+### Connexion de la secrétaire (attendu : 200 + jeton)
+# @name connexionSecretaire
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 5,
+  "code": "1234"
+}
+
+### Connexion d'Alex, ouvrier (attendu : 200 + jeton)
+# @name connexionOuvrier
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "code": "1234"
+}
+
+### Mauvais code (attendu : 401)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "code": "0000"
+}
+
+### Personne inexistante (attendu : 401)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 99,
+  "code": "1234"
+}
+
+### Code absent (attendu : 400)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1
+}
+
+### Numéro de personne qui n'est pas un nombre (attendu : 400)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": "abc",
+  "code": "1234"
+}
+
+### Liste des salariés pour l'écran « Qui êtes-vous ? » (attendu : 200, sans jeton)
+GET {{url}}/connexion/personnes
+
+
+########## VÉRIFICATEUR DE JETON ##########
+
+### Sans jeton (attendu : 401 « Connexion requise. »)
+GET {{url}}/taches
+
+### Jeton trafiqué (attendu : 401 « Session expirée ou invalide. »)
+GET {{url}}/taches
+Authorization: Bearer eyJfaux.jeton.invente
+
+### Avec un vrai jeton (attendu : 200)
+GET {{url}}/taches
+Authorization: Bearer {{jetonOuvrier}}
+
+
+########## CHANTIERS ##########
+
+### Liste des chantiers actifs (attendu : 200)
+GET {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+
+### Créer un chantier (attendu : 201 la 1re fois, puis 409)
+POST {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Bernard"
+}
+
+### Chantier en double (attendu : 409)
+POST {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Bernard"
+}
+
+
+### Préparation : créer un chantier d'essai (attendu : 201, nom différent à chaque fois)
+# @name chantierATester
+POST {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Essai {{$randomInt 1000 9999}}"
+}
+
+### Renommer le chantier d'essai, par la secrétaire (attendu : 200)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Essai renommé {{$randomInt 1000 9999}}"
+}
+
+### Renommer, par un ouvrier (attendu : 403)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Nom refusé"
+}
+
+### Renommer avec un nom déjà pris (attendu : 409)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Les Tilleuls"
+}
+
+### Renommer avec un nom vide (attendu : 400)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "   "
+}
+
+### Renommer un chantier qui n'existe pas (attendu : 404)
+PATCH {{url}}/chantiers/999/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Fantôme"
+}
+
+### Désactiver, par un ouvrier (attendu : 403)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonOuvrier}}
+
+### Désactiver un chantier qui n'existe pas (attendu : 404)
+PATCH {{url}}/chantiers/999/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Désactiver le chantier d'essai, par la secrétaire (attendu : 200)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Vérifier : le chantier d'essai n'est plus dans la liste (attendu : 200)
+GET {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+
+### La secrétaire voit les chantiers désactivés (attendu : 200, le chantier d'essai y est)
+GET {{url}}/chantiers/desactives
+Authorization: Bearer {{jetonSecretaire}}
+
+### Un ouvrier essaie de voir les chantiers désactivés (attendu : 403)
+GET {{url}}/chantiers/desactives
+Authorization: Bearer {{jetonOuvrier}}
+
+### Réactiver le chantier d'essai, par la secrétaire (attendu : 200)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/reactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Vérifier : le chantier d'essai est revenu dans la liste (attendu : 200)
+GET {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+
+### Un ouvrier essaie de réactiver un chantier (attendu : 403)
+PATCH {{url}}/chantiers/{{chantierATester.response.body.$.id}}/reactiver
+Authorization: Bearer {{jetonOuvrier}}
+
+### Réactiver un chantier qui n'existe pas (attendu : 404)
+PATCH {{url}}/chantiers/999/reactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail du chantier Les Tilleuls, par la secrétaire (attendu : 200, total_heures 52.75, 5 tâches, 3 ouvriers)
+GET {{url}}/chantiers/1/detail
+Authorization: Bearer {{jetonSecretaire}}
+
+### Un ouvrier essaie de voir le détail d'un chantier (attendu : 403)
+GET {{url}}/chantiers/1/detail
+Authorization: Bearer {{jetonOuvrier}}
+
+### Détail d'un chantier qui n'existe pas (attendu : 404)
+GET {{url}}/chantiers/999/detail
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail avec un numéro invalide (attendu : 400)
+GET {{url}}/chantiers/abc/detail
+Authorization: Bearer {{jetonSecretaire}}
+
+########## TÂCHES ##########
+
+### Liste des tâches actives (attendu : 200)
+GET {{url}}/taches
+Authorization: Bearer {{jetonOuvrier}}
+
+### Créer une tâche (attendu : 201 la 1re fois, puis 409)
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "ponçage"
+}
+
+### Créer une nouvelle tâche (attendu : 201 la 1re fois, puis 409)
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Enduit"
+}
+
+### Tâche en double (attendu : 409)
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Papier peint"
+}
+
+### Nom vide (attendu : 400)
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": " "
+}
+
+### Nom absent (attendu : 400)
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+}
+
+### Un ouvrier essaie de créer une tâche (attendu : 403)
+POST {{url}}/taches
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Tâche interdite"
+}
+
+### Préparation : créer une tâche d'essai (attendu : 201, nom différent à chaque fois)
+# @name tacheATester
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Essai tâche {{$randomInt 1000 9999}}"
+}
+
+### Renommer la tâche d'essai, par la secrétaire (attendu : 200)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Essai renommé {{$randomInt 1000 9999}}"
+}
+
+### Renommer une tâche, par un ouvrier (attendu : 403)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Nom refusé"
+}
+
+### Renommer avec un nom déjà pris (attendu : 409)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Papier peint"
+}
+
+### Renommer avec un nom vide (attendu : 400)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "   "
+}
+
+### Renommer une tâche qui n'existe pas (attendu : 404)
+PATCH {{url}}/taches/999/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Fantôme"
+}
+
+### Désactiver une tâche, par un ouvrier (attendu : 403)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonOuvrier}}
+
+### Désactiver une tâche qui n'existe pas (attendu : 404)
+PATCH {{url}}/taches/999/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Désactiver la tâche d'essai, par la secrétaire (attendu : 200)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Vérifier : la tâche d'essai n'est plus dans la liste (attendu : 200)
+GET {{url}}/taches
+Authorization: Bearer {{jetonOuvrier}}
+
+### La secrétaire voit les tâches désactivées (attendu : 200, la tâche d'essai y est)
+GET {{url}}/taches/desactives
+Authorization: Bearer {{jetonSecretaire}}
+
+### Un ouvrier essaie de voir les tâches désactivées (attendu : 403)
+GET {{url}}/taches/desactives
+Authorization: Bearer {{jetonOuvrier}}
+
+### Réactiver la tâche d'essai, par la secrétaire (attendu : 200)
+PATCH {{url}}/taches/{{tacheATester.response.body.$.id}}/reactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Vérifier : la tâche d'essai est revenue dans la liste (attendu : 200)
+GET {{url}}/taches
+Authorization: Bearer {{jetonOuvrier}}
+
+### Réactiver une tâche qui n'existe pas (attendu : 404)
+PATCH {{url}}/taches/999/reactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+########## PERSONNES ##########
+
+### Journées d'Alex (attendu : 200, 5 journées)
+GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Alex regarde ses propres journées (attendu : 200, 5 journées)
+GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}
+
+### Semaine d'Alex du 19 au 21 octobre (attendu : 200, 3 journées)
+GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-10-21
+Authorization: Bearer {{jetonSecretaire}}
+
+### Semaine d'Alex du 22 au 23 octobre (attendu : 200, 2 journées)
+GET {{url}}/personnes/1/journees?debut=2026-10-22&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Alex règle sa route et son repas du 27 (attendu : 200)
+PUT {{url}}/personnes/1/journees/2026-10-27
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": 0.75,
+  "repas": true
+}
+
+### Route négative (attendu : 400)
+PUT {{url}}/personnes/1/journees/2026-10-27
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": -1,
+  "repas": true
+}
+
+### Jour impossible : 13e mois (attendu : 400)
+PUT {{url}}/personnes/1/journees/2026-13-45
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": 0.5,
+  "repas": true
+}
+
+### Jour illisible (attendu : 400)
+PUT {{url}}/personnes/1/journees/abc
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": 0.5,
+  "repas": true
+}
+
+### Route qui n'est pas un nombre (attendu : 400)
+PUT {{url}}/personnes/1/journees/2026-10-27
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": "abc",
+  "repas": true
+}
+
+### Alex regarde la semaine de Jordan (attendu : 403)
+GET {{url}}/personnes/3/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}
+
+### La secrétaire regarde la semaine d'Alex (attendu : 200)
+GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Alex règle la route de Jordan (attendu : 403)
+PUT {{url}}/personnes/3/journees/2026-10-27
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": 0.5,
+  "repas": true
+}
+
+### La secrétaire essaie de régler une route (attendu : 403)
+PUT {{url}}/personnes/1/journees/2026-10-27
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "route": 0.5,
+  "repas": true
+}
+
+########## ÉQUIPE ##########
+
+### La secrétaire voit toute l'équipe (attendu : 200, actifs d'abord, avec role et actif)
+GET {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+
+### Un ouvrier essaie de voir toute l'équipe (attendu : 403)
+GET {{url}}/personnes
+Authorization: Bearer {{jetonOuvrier}}
+
+### La secrétaire ajoute Paul (attendu : 201 la 1re fois)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "prenom": "Paul",
+  "role": "ouvrier",
+  "code": "5678"
+}
+
+### Paul en double (attendu : 409)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "prenom": "paul",
+  "role": "ouvrier",
+  "code": "5678"
+}
+
+### Prénom composé mal tapé (attendu : 201 avec "prenom": "Jean-Pierre" la 1re fois, puis 409)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "prenom": "  jEAN-pierre  ",
+  "role": "ouvrier",
+  "code": "2468"
+}
+
+### Prénom fait seulement d'espaces (attendu : 400 « Le prénom est obligatoire. »)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "prenom": "   ",
+  "role": "ouvrier",
+  "code": "2468"
+}
+
+### Code trop court (attendu : 400)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "prenom": "Julie",
+  "role": "ouvrier",
+  "code": "123"
+}
+
+### Rôle inconnu (attendu : 400)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "prenom": "Julie",
+  "role": "chef",
+  "code": "1234"
+}
+
+### Un ouvrier essaie d'ajouter un salarié (attendu : 403)
+POST {{url}}/personnes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "prenom": "Julie",
+  "role": "ouvrier",
+  "code": "1234"
+}
+
+### Paul se connecte avec son code (attendu : 200, remplacer 7 par l'id renvoyé à la création)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 7,
+  "code": "5678"
+}
+
+### La secrétaire retire Paul (attendu : 200 — remplacer 7 par l'id de Paul si besoin)
+PATCH {{url}}/personnes/7/retirer
+Authorization: Bearer {{jetonSecretaire}}
+
+### La secrétaire essaie de se retirer elle-même (attendu : 400)
+PATCH {{url}}/personnes/5/retirer
+Authorization: Bearer {{jetonSecretaire}}
+
+### Un ouvrier essaie de retirer un collègue (attendu : 403)
+PATCH {{url}}/personnes/3/retirer
+Authorization: Bearer {{jetonOuvrier}}
+
+### Salarié inexistant (attendu : 404)
+PATCH {{url}}/personnes/999/retirer
+Authorization: Bearer {{jetonSecretaire}}
+
+### Liste des salariés après le retrait (attendu : 200, Paul n'apparaît plus)
+GET {{url}}/connexion/personnes
+
+### Paul retiré essaie de se connecter (attendu : 401)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 7,
+  "code": "5678"
+}
+
+### La secrétaire réactive Paul (attendu : 200 — remplacer 7 par l'id de Paul si besoin)
+PATCH {{url}}/personnes/7/reactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Liste des salariés après la réactivation (attendu : 200, Paul réapparaît)
+GET {{url}}/connexion/personnes
+
+### Paul réactivé se connecte (attendu : 200)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 7,
+  "code": "5678"
+}
+
+### Un ouvrier essaie de réactiver un salarié (attendu : 403)
+PATCH {{url}}/personnes/7/reactiver
+Authorization: Bearer {{jetonOuvrier}}
+
+### Réactiver un salarié inexistant (attendu : 404)
+PATCH {{url}}/personnes/999/reactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### La secrétaire réinitialise le code de Jordan (attendu : 200)
+PATCH {{url}}/personnes/3/code
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "code": "4321"
+}
+
+### Jordan se connecte avec son NOUVEAU code (attendu : 200)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 3,
+  "code": "4321"
+}
+
+### Jordan essaie son ANCIEN code (attendu : 401)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 3,
+  "code": "1234"
+}
+
+### Nouveau code trop court (attendu : 400)
+PATCH {{url}}/personnes/3/code
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "code": "12"
+}
+
+### Un ouvrier essaie de changer un code (attendu : 403)
+PATCH {{url}}/personnes/3/code
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "code": "0000"
+}
+
+### Code d'un salarié inexistant (attendu : 404)
+PATCH {{url}}/personnes/999/code
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "code": "4321"
+}
+
+########## CODE PERSONNEL (1re connexion) ##########
+# On choisit à nouveau « 1234 » pour ne pas casser les connexions des autres tests :
+# le code ne change pas, mais code_provisoire passe à false.
+
+### Alex choisit son code personnel (attendu : 200, "code_provisoire": false)
+PATCH {{url}}/personnes/moi/code
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "code": "1234"
+}
+
+### Code trop court (attendu : 400)
+PATCH {{url}}/personnes/moi/code
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "code": "12"
+}
+
+### Sans jeton (attendu : 401)
+PATCH {{url}}/personnes/moi/code
+Content-Type: application/json
+
+{
+  "code": "1234"
+}
+
+########## LIGNES ##########
+
+### Alex ajoute une ligne le 27 (attendu : 201)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 4
+}
+
+### Alex ajoute une ligne « Autre » le même jour (attendu : 201)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 2,
+  "tache_id": 8,
+  "heures": 1.25,
+  "commentaire": "Rangement camion"
+}
+
+### Alex ajoute une ligne dans la journée de Jordan (attendu : 403)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 3,
+  "jour": "2026-10-27",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 2
+}
+
+### La secrétaire essaie d'ajouter une ligne (attendu : 403)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 2
+}
+
+### Vérifier la journée d'Alex du 27 (attendu : 200, ses lignes du 27)
+GET {{url}}/personnes/1/journees?debut=2026-10-27&fin=2026-10-27
+Authorization: Bearer {{jetonOuvrier}}
+
+### Chantier inexistant (attendu : 400)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 99,
+  "tache_id": 1,
+  "heures": 2
+}
+
+### Heures hors limites (attendu : 400)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 30
+}
+
+### Alex essaie de supprimer une ligne de Jordan (attendu : 403 — la ligne 17 est la 1re ligne de Jordan dans test.sql)
+DELETE {{url}}/lignes/17
+Authorization: Bearer {{jetonOuvrier}}
+
+### La secrétaire essaie de supprimer une ligne (attendu : 403)
+DELETE {{url}}/lignes/1
+Authorization: Bearer {{jetonSecretaire}}
+
+### Préparation : Alex crée une ligne à supprimer (attendu : 201)
+# @name ligneASupprimer
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 1,
+  "tache_id": 2,
+  "heures": 0.5
+}
+
+### Alex supprime cette ligne (attendu : 204 — lancer la préparation juste avant)
+DELETE {{url}}/lignes/{{ligneASupprimer.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+
+### Supprimer une ligne inexistante (attendu : 404)
+DELETE {{url}}/lignes/999
+Authorization: Bearer {{jetonOuvrier}}
+
+### Préparation : Alex crée une ligne à modifier (attendu : 201)
+# @name ligneAModifier
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-27",
+  "chantier_id": 1,
+  "tache_id": 2,
+  "heures": 1
+}
+
+### Alex modifie sa ligne (attendu : 200, chantier 2, tâche 3, 2,5 h, commentaire)
+PUT {{url}}/lignes/{{ligneAModifier.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 2,
+  "tache_id": 3,
+  "heures": 2.5,
+  "commentaire": "Corrigé : mauvais chantier"
+}
+
+### Alex essaie de modifier une ligne de Jordan (attendu : 403)
+PUT {{url}}/lignes/17
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 2,
+  "tache_id": 3,
+  "heures": 1
+}
+
+### La secrétaire essaie de modifier une ligne (attendu : 403)
+PUT {{url}}/lignes/1
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "chantier_id": 2,
+  "tache_id": 3,
+  "heures": 1
+}
+
+### Modifier une ligne inexistante (attendu : 404)
+PUT {{url}}/lignes/999
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 2,
+  "tache_id": 3,
+  "heures": 1
+}
+
+### Modifier avec des heures hors limites (attendu : 400)
+PUT {{url}}/lignes/{{ligneAModifier.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 2,
+  "tache_id": 3,
+  "heures": 30
+}
+
+### Modifier avec un chantier inexistant (attendu : 400)
+PUT {{url}}/lignes/{{ligneAModifier.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 99,
+  "tache_id": 3,
+  "heures": 1
+}
+
+
+########## ID INVALIDE (attendu : 400 « Ce numéro n’est pas valide. ») ##########
+
+### Ligne « abc » (attendu : 400)
+PUT {{url}}/lignes/abc
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 2,
+  "tache_id": 3,
+  "heures": 1
+}
+
+### Ligne « 12abc » (attendu : 400)
+DELETE {{url}}/lignes/12abc
+Authorization: Bearer {{jetonOuvrier}}
+
+### Ligne « -3 » (attendu : 400)
+DELETE {{url}}/lignes/-3
+Authorization: Bearer {{jetonOuvrier}}
+
+### Journées de la personne « 1.5 » (attendu : 400)
+GET {{url}}/personnes/1.5/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Chantier « abc » à désactiver (attendu : 400)
+PATCH {{url}}/chantiers/abc/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### Tâche « abc » à renommer (attendu : 400)
+PATCH {{url}}/taches/abc/renommer
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Essai"
+}
+
+### Contrôle : un vrai numéro marche toujours (attendu : 200, 5 journées)
+GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+########## ABSENCES ##########
+
+### Un ouvrier essaie de voir les absences (attendu : 403)
+GET {{url}}/absences?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}
+
+### La secrétaire voit les absences (attendu : 200, 6 absences)
+GET {{url}}/absences?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Absences sans dates (attendu : 400)
+GET {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+
+### Absences de la semaine de test (attendu : 200, 6 absences)
+GET {{url}}/absences?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Alex absent mercredi 28 matin, médical (attendu : 200)
+PUT {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-28",
+  "demi_journee": "matin",
+  "motif": "medical"
+}
+
+### Changer le motif : congés payés (attendu : 200, même id)
+PUT {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-28",
+  "demi_journee": "matin",
+  "motif": "conge_paye"
+}
+
+### Motif inconnu (attendu : 400)
+PUT {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-28",
+  "demi_journee": "matin",
+  "motif": "vacances"
+}
+
+### Remettre Alex présent le 28 au matin (attendu : 204)
+DELETE {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-10-28",
+  "demi_journee": "matin"
+}
+
+### Absence inexistante (attendu : 404)
+DELETE {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-12-25",
+  "demi_journee": "matin"
+}
+
+### Absences du 28 octobre (attendu : 200, [] après la remise à « Présent »)
+GET {{url}}/absences?debut=2026-10-28&fin=2026-10-28
+Authorization: Bearer {{jetonSecretaire}}
+
+
+########## TOTAUX ##########
+
+### Totaux de la semaine de test (attendu : 200, un total par salarié actif)
+GET {{url}}/totaux?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Totaux sans dates (attendu : 400)
+GET {{url}}/totaux
+Authorization: Bearer {{jetonSecretaire}}
+
+### Un ouvrier essaie de voir les totaux (attendu : 403)
+GET {{url}}/totaux?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}

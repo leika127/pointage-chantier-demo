@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:18
+    container_name: pointage_chantier_db
+    env_file:
+      - ./backend/.env
+    ports:
+      - "5433:5432"
+    volumes:
+      - db_data:/var/lib/postgresql
+      - ./sql/migration_up.sql:/docker-entrypoint-initdb.d/01_migration_up.sql:ro
+      - ./sql/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+      - ./sql/test/test.sql:/docker-entrypoint-initdb.d/03_test.sql:ro
+
+volumes:
+  db_data:

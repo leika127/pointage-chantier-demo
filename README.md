@@ -1,0 +1,120 @@
+# 🖌️ Pointage chantier
+
+Application web de **pointage des heures sur chantier**, développée pour une **vraie entreprise de peinture** afin de remplacer sa feuille d'heures papier.
+
+> 🚧 **Statut : en phase de finalisation.** Un test en conditions réelles avec l'équipe de l'entreprise est prévu prochainement.
+
+> ℹ️ **Version de démonstration.** Ce dépôt est une copie anonymisée du projet. Le nom de l'entreprise, son logo, les prénoms des salariés et les noms des chantiers ont été remplacés par des données fictives (« Peinture Démo », Alex, Sam, Jordan, Léo, Camille…). Le code est identique à celui du projet réel.
+
+---
+
+## 🎯 Contexte
+
+Dans l'entreprise, chaque ouvrier remplissait chaque semaine une feuille papier : chantiers, heures par tâche, temps de route et repas. La secrétaire recopiait ensuite ces informations.
+
+J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ada Tech School :
+- **recueil des besoins** avec le dirigeant : règles de saisie (heures au quart d'heure, route en aller-retour par jour, repas oui / non…), rôles et accès ;
+- **prototype**, validé par l'entreprise ;
+- **conception** de la base de données et de l'API ;
+- **développement** du back-end et du front-end ;
+- **ajustements** au fil des retours de l'entreprise (par exemple, le retrait d'un rôle « patron » devenu inutile, et la confirmation du rôle de la secrétaire).
+
+## ✨ Fonctionnalités
+
+### 👷 Ouvrier (sur smartphone)
+- Connexion simple : choix de son prénom, puis **code à 4 chiffres**. Le code provisoire est remplacé par un code personnel à la première connexion.
+- **Ma semaine** : les 5 jours avec le total d'heures, et la navigation de semaine en semaine.
+- **Mon jour** : ajouter, modifier ou supprimer des lignes (chantier, tâche, heures au quart d'heure, commentaire). Une journée peut couvrir plusieurs chantiers.
+- Saisie du **temps de route** et du **repas** pour chaque jour.
+- Création d'un **nouveau chantier** directement depuis sa journée.
+
+### 🗂️ Secrétariat
+- **Résumé de la semaine** : heures, route et repas par salarié.
+- **Feuilles par salarié** : le détail de la semaine de chaque ouvrier.
+- **Présences et absences** par demi-journée, avec un motif.
+- **Gestion de l'équipe** : ajouter, retirer ou réactiver un salarié, réinitialiser un code.
+- **Gestion des chantiers et des tâches** : ajouter, renommer, désactiver, réactiver.
+- **Détail d'un chantier** : total des heures, par tâche et par ouvrier.
+- **Récapitulatif du mois** par ouvrier, **imprimable** (une page) et **exportable en CSV** pour Excel.
+
+## 🔐 Sécurité
+
+- Codes **hachés** avec bcrypt : jamais stockés en clair.
+- Authentification par **jeton JWT**, qui expire au bout de 12 h. L'utilisateur est alors renvoyé vers l'écran de connexion.
+- **Contrôle des rôles** avec un middleware `autoriserRoles` (ouvrier / secrétaire).
+- **Contrôle du propriétaire** : un ouvrier ne peut voir et modifier que **ses propres** journées (sinon : réponse 403).
+- Validation des données côté serveur, et erreurs PostgreSQL interceptées pour renvoyer des messages clairs en français.
+- Secrets (base de données, clé JWT) dans un fichier `.env` qui n'est jamais commité.
+
+## 🛠️ Stack technique
+
+| Partie | Technologies |
+|---|---|
+| Front-end | React 19, Vite, Tailwind CSS 4, daisyUI 5 |
+| Back-end | Node.js, Express 5, `pg`, bcrypt, jsonwebtoken |
+| Base de données | PostgreSQL (Docker Compose) |
+| Documentation et tests | OpenAPI 3.1 (`swagger.json`, 30 routes), REST Client (`backend/requetes.http`, plus de 130 requêtes de test) |
+| Outils | Git / GitHub (branches `main`, `dev` et sous-branches, Pull Requests, Conventional Commits), concurrently |
+
+## 📁 Organisation du projet
+
+```
+pointage-chantier/
+├── backend/
+│   ├── server/
+│   │   ├── routes/        # connexion, personnes, lignes, chantiers, taches, totaux, absences
+│   │   ├── middlewares/   # verifierJeton, autoriserRoles, verifierId
+│   │   └── outils/
+│   ├── requetes.http      # tests de l'API (extension REST Client de VS Code)
+│   └── .env.exemple       # modèle du fichier .env
+├── frontend/
+│   └── src/
+│       ├── ecrans/        # un fichier par écran (MaSemaine, MonJour, Secretariat…)
+│       └── composants/
+├── sql/
+│   ├── migration_up.sql / migration_down.sql
+│   ├── seed.sql           # données de départ (fictives)
+│   └── test/test.sql      # jeu de données de test (fictif)
+├── swagger.json           # documentation OpenAPI de l'API
+└── docker-compose.yml
+```
+
+## 🚀 Lancer le projet en local
+
+**Prérequis** : Docker Desktop et Node.js.
+
+1. **Créer le fichier `.env`** à partir du modèle, puis le remplir :
+   ```bash
+   cp backend/.env.exemple backend/.env
+   ```
+   - Mettre les mêmes valeurs pour `DB_USER` / `POSTGRES_USER`, `DB_PASSWORD` / `POSTGRES_PASSWORD` et `DB_NAME` / `POSTGRES_DB`.
+   - Garder `PORT=3001` et `DB_PORT=5433`.
+   - Générer une clé pour `JWT_SECRET` :
+     ```bash
+     node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+     ```
+
+2. **Lancer la base de données.** Au premier démarrage, elle est créée et remplie automatiquement.
+   ```bash
+   docker compose up -d
+   ```
+
+3. **Installer les dépendances**, à la racine puis dans chaque dossier :
+   ```bash
+   npm install
+   npm install --prefix backend
+   npm install --prefix frontend
+   ```
+
+4. **Lancer l'API et l'interface en une seule commande** (depuis la racine) :
+   ```bash
+   npm run dev
+   ```
+   - API : http://localhost:3001
+   - Application : http://localhost:5173
+
+5. **Se connecter** avec les comptes de démonstration : par exemple **Alex** (ouvrier) ou **Camille** (secrétaire). Le code de test est `1234`.
+
+## 📖 Documentation de l'API
+
+Ouvrir https://editor.swagger.io, puis *File* → *Import file*, et choisir `swagger.json`.
