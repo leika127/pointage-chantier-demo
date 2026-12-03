@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:18
-    container_name: pointage_chantier_db
+    container_name: pointage_chantier_demo_db
     env_file:
       - ./backend/.env
     ports:
