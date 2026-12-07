@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { joursDeLaSemaine, enFrancais } from '../outils/dates.js';
 import MonJour from './MonJour.jsx';
+import DetailChantier from './DetailChantier.jsx';
+import RecapMois from './RecapMois.jsx';
 import Chargement from '../composants/Chargement.jsx';
 
 const MaSemaine = ({ connexion, surDeconnexion, surSessionExpiree }) => {
@@ -10,6 +12,7 @@ const MaSemaine = ({ connexion, surDeconnexion, surSessionExpiree }) => {
   const [jourChoisi, setJourChoisi] = useState(null);
   const [rechargement, setRechargement] = useState(0);
   const [decalageSemaines, setDecalageSemaines] = useState(0);
+  const [voirHeuresEquipe, setVoirHeuresEquipe] = useState(false);
 
   // 0 = cette semaine, -1 = la semaine précédente, -2 = celle d'avant…
   const aujourdhui = new Date();
@@ -131,6 +134,31 @@ const MaSemaine = ({ connexion, surDeconnexion, surSessionExpiree }) => {
     );
   }
 
+  // Écran « Heures de l'équipe » (seulement si la secrétaire a coché la case)
+  if (voirHeuresEquipe === true) {
+    return (
+      <main className="p-4">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => {
+            setVoirHeuresEquipe(false);
+          }}
+        >
+          ← Ma semaine
+        </button>
+        <DetailChantier
+          connexion={connexion}
+          surSessionExpiree={surSessionExpiree}
+        />
+        <RecapMois
+          connexion={connexion}
+          surSessionExpiree={surSessionExpiree}
+        />
+      </main>
+    );
+  }
+
   return (
     <main className="p-4">
       <div className="flex justify-between items-center">
@@ -138,6 +166,17 @@ const MaSemaine = ({ connexion, surDeconnexion, surSessionExpiree }) => {
           Bonjour {connexion.personne.prenom} !
         </h1>
         <div className="flex gap-2">
+          {connexion.personne.voit_heures === true && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setVoirHeuresEquipe(true);
+              }}
+            >
+              Heures de l'équipe
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
