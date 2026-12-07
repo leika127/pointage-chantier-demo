@@ -33,7 +33,7 @@ routeur.post('/', async (requete, reponse) => {
     }
     // 1. Chercher la personne active
     const resultat = await pool.query(
-      'SELECT id, prenom, role, code_hash, code_provisoire FROM personne WHERE id = $1 AND actif = true',
+      'SELECT id, prenom, role, code_hash, code_provisoire, voit_heures FROM personne WHERE id = $1 AND actif = true',
       [personne_id],
     );
 
@@ -52,7 +52,11 @@ routeur.post('/', async (requete, reponse) => {
 
     // 3. Fabriquer le jeton, valable 12 heures
     const jeton = jwt.sign(
-      { id: personne.id, role: personne.role },
+      {
+        id: personne.id,
+        role: personne.role,
+        voit_heures: personne.voit_heures,
+      },
       process.env.JWT_SECRET,
       { expiresIn: '12h' },
     );
@@ -64,6 +68,7 @@ routeur.post('/', async (requete, reponse) => {
         prenom: personne.prenom,
         role: personne.role,
         code_provisoire: personne.code_provisoire,
+        voit_heures: personne.voit_heures,
       },
     });
   } catch (erreur) {
