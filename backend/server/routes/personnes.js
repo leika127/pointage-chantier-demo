@@ -2,15 +2,16 @@ import express from 'express';
 import bcrypt from 'bcrypt';
 import pool from '../db.js';
 import autoriserRoles from '../middlewares/autoriserRoles.js';
+import autoriserConsultation from '../middlewares/autoriserConsultation.js';
 import verifierId from '../middlewares/verifierId.js';
 
 const routeur = express.Router();
 routeur.param('id', verifierId);
 
-routeur.get('/', autoriserRoles('secretaire'), async (requete, reponse) => {
+routeur.get('/', autoriserConsultation, async (requete, reponse) => {
   try {
     const resultat = await pool.query(
-      'SELECT id, prenom, role, actif FROM personne ORDER BY actif DESC, prenom',
+      'SELECT id, prenom, role, actif, voit_heures FROM personne ORDER BY actif DESC, prenom',
     );
     return reponse.json(resultat.rows);
   } catch (erreur) {
@@ -27,7 +28,8 @@ routeur.get(
   async (requete, reponse) => {
     if (
       requete.utilisateur.role === 'ouvrier' &&
-      Number(requete.params.id) !== requete.utilisateur.id
+      Number(requete.params.id) !== requete.utilisateur.id &&
+      requete.utilisateur.voit_heures !== true
     ) {
       return reponse
         .status(403)
@@ -219,6 +221,40 @@ routeur.patch(
       const resultat = await pool.query(
         'UPDATE personne SET actif = TRUE WHERE id = $1 RETURNING id, prenom, role',
         [idCible],
+      );
+
+      if (resultat.rows.length === 0) {
+        return reponse.status(404).json({ erreur: 'Salarié introuvable.' });
+      }
+
+      return reponse.json(resultat.rows[0]);
+    } catch (erreur) {
+      console.error(erreur);
+      return reponse.status(500).json({
+        erreur: 'Un problème est survenu. Réessayez dans un instant.',
+      });
+    }
+  },
+);
+
+routeur.patch(
+  '/:id/voit-heures',
+  autoriserRoles('secretaire'),
+  async (requete, reponse) => {
+    const idCible = Number(requete.params.id);
+    const { voit_heures } = requete.body;
+
+    // Seulement true ou false (pas "oui", pas 1, pas de champ vide)
+    if (typeof voit_heures !== 'boolean') {
+      return reponse
+        .status(400)
+        .json({ erreur: 'Indiquez true ou false pour voit_heures.' });
+    }
+
+    try {
+      const resultat = await pool.query(
+        'UPDATE personne SET voit_heures = $1 WHERE id = $2 RETURNING id, prenom, voit_heures',
+        [voit_heures, idCible],
       );
 
       if (resultat.rows.length === 0) {

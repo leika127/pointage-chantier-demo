@@ -1,10 +1,19 @@
 import { useState, useEffect } from 'react';
-import { enTexteAAAAMMJJ, bornesDuMois, enFrancais } from '../outils/dates.js';
+import {
+  enTexteAAAAMMJJ,
+  bornesDuMois,
+  bornesDeLaSemaine,
+  enFrancais,
+  enFrancaisMois,
+} from '../outils/dates.js';
 import { MOTIFS } from '../outils/motifs.js';
+import { imprimerZone } from '../outils/impression.js';
 
 const RecapMois = ({ connexion, surSessionExpiree }) => {
   const [ouvriers, setOuvriers] = useState([]);
   const [mois, setMois] = useState(enTexteAAAAMMJJ(new Date()).slice(0, 7));
+  const [periode, setPeriode] = useState('mois');
+  const [semaine, setSemaine] = useState(enTexteAAAAMMJJ(new Date()));
   const [ouvrierChoisi, setOuvrierChoisi] = useState('');
   const [journees, setJournees] = useState([]);
   const [absences, setAbsences] = useState([]);
@@ -32,12 +41,15 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
     chargerOuvriers();
   }, [connexion, surSessionExpiree]);
 
+  // Les dates de la période choisie (mois ou semaine)
+  const { debut, fin } =
+    periode === 'mois' ? bornesDuMois(mois) : bornesDeLaSemaine(semaine);
+
   useEffect(() => {
     if (ouvrierChoisi === '') {
       return;
     }
     const chargerRecap = async () => {
-      const { debut, fin } = bornesDuMois(mois);
       const entetes = { Authorization: `Bearer ${connexion.jeton}` };
       try {
         const reponseJournees = await fetch(
@@ -66,7 +78,7 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
       }
     };
     chargerRecap();
-  }, [connexion, mois, ouvrierChoisi, surSessionExpiree]);
+  }, [connexion, debut, fin, ouvrierChoisi, surSessionExpiree]);
 
   // 1. Les jours à afficher : jours travaillés + jours d'absence, sans doublon, dans l'ordre
   const jours = [
@@ -94,15 +106,11 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
     return journee.repas === true;
   }).length;
 
-  // « 2026-10 » → « octobre 2026 »
-  const enFrancaisMois = (texteMois) => {
-    const [annee, numeroMois] = texteMois.split('-');
-    return new Date(
-      Number(annee),
-      Number(numeroMois) - 1,
-      1,
-    ).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-  };
+  // Le texte de la période, pour le titre : « octobre 2026 » ou « semaine du lundi 19 octobre au vendredi 23 octobre »
+  const libellePeriode =
+    periode === 'mois'
+      ? enFrancaisMois(mois)
+      : `semaine du ${enFrancais(debut)} au ${enFrancais(fin)}`;
 
   // Nombre → texte à la française pour Excel : 7.5 devient « 7,5 »
   const enNombreFrancais = (nombre) => {
@@ -184,7 +192,8 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
 
     const lien = document.createElement('a');
     lien.href = adresse;
-    lien.download = `recap-${mois}.csv`;
+    lien.download =
+      periode === 'mois' ? `recap-${mois}.csv` : `recap-semaine-${debut}.csv`;
     lien.click();
 
     URL.revokeObjectURL(adresse);
@@ -192,19 +201,46 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
 
   return (
     <section className="mt-10">
-      <h2 className="text-xl font-bold">Récapitulatif du mois</h2>
+      <h2 className="text-xl font-bold">Récapitulatif des heures</h2>
       <div className="mt-2 flex flex-wrap items-end gap-3">
         <label className="flex flex-col text-sm">
-          Mois
-          <input
-            type="month"
-            className="input input-sm"
-            value={mois}
+          Période
+          <select
+            className="select select-sm"
+            value={periode}
             onChange={(evenement) => {
-              setMois(evenement.target.value);
+              setPeriode(evenement.target.value);
             }}
-          />
+          >
+            <option value="mois">Mois</option>
+            <option value="semaine">Semaine</option>
+          </select>
         </label>
+        {periode === 'mois' ? (
+          <label className="flex flex-col text-sm">
+            Mois
+            <input
+              type="month"
+              className="input input-sm"
+              value={mois}
+              onChange={(evenement) => {
+                setMois(evenement.target.value);
+              }}
+            />
+          </label>
+        ) : (
+          <label className="flex flex-col text-sm">
+            Un jour de la semaine
+            <input
+              type="date"
+              className="input input-sm"
+              value={semaine}
+              onChange={(evenement) => {
+                setSemaine(evenement.target.value);
+              }}
+            />
+          </label>
+        )}
         <label className="flex flex-col text-sm">
           Ouvrier
           <select
@@ -230,7 +266,7 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
             type="button"
             className="btn btn-sm btn-primary"
             onClick={() => {
-              window.print();
+              imprimerZone('recapitulatif');
             }}
           >
             Imprimer
@@ -250,7 +286,7 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
       </div>
 
       {ouvrierChoisi !== '' && (
-        <div className="zone-impression mt-4">
+        <div id="recapitulatif" className="mt-4">
           <h3 className="text-lg font-semibold">
             Récapitulatif de{' '}
             {
@@ -258,7 +294,7 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
                 return ouvrier.id === Number(ouvrierChoisi);
               })?.prenom
             }{' '}
-            — {enFrancaisMois(mois)}
+            — {libellePeriode}
           </h3>
           {jours.length === 0 ? (
             <p className="text-sm opacity-70">Rien de saisi ce mois-ci.</p>

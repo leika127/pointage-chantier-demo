@@ -1,6 +1,7 @@
 @url = http://localhost:3001/api
 @jetonOuvrier = {{connexionOuvrier.response.body.$.jeton}}
 @jetonSecretaire = {{connexionSecretaire.response.body.$.jeton}}
+@jetonAlexAutorise = {{connexionAlexAutorise.response.body.$.jeton}}
 
 # =====================================================================
 # MODE D'EMPLOI
@@ -220,6 +221,26 @@ Authorization: Bearer {{jetonSecretaire}}
 
 ### Détail avec un numéro invalide (attendu : 400)
 GET {{url}}/chantiers/abc/detail
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail sur la semaine des données de test (attendu : 200, mêmes heures que sans dates)
+GET {{url}}/chantiers/1/detail?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail sur un seul jour, le lundi 19 octobre (attendu : 200, moins d'heures)
+GET {{url}}/chantiers/1/detail?debut=2026-10-19&fin=2026-10-19
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail sur une période sans heures (attendu : 200, total_heures 0, listes vides)
+GET {{url}}/chantiers/1/detail?debut=2025-01-01&fin=2025-01-31
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail avec une date mal écrite (attendu : 400)
+GET {{url}}/chantiers/1/detail?debut=bonjour
+Authorization: Bearer {{jetonSecretaire}}
+
+### Détail avec une date qui n'existe pas (attendu : 400)
+GET {{url}}/chantiers/1/detail?debut=2026-02-31
 Authorization: Bearer {{jetonSecretaire}}
 
 ########## TÂCHES ##########
@@ -668,6 +689,130 @@ Content-Type: application/json
 
 {
   "code": "4321"
+}
+
+########## ACCÈS D'ALEX (voit_heures) ##########
+# À lancer DANS L'ORDRE, après les 2 connexions du haut du fichier.
+# Au départ, Alex n'a pas l'autorisation (voit_heures = false).
+
+### 1. Alex, sans autorisation, essaie de voir le détail d'un chantier (attendu : 403)
+GET {{url}}/chantiers/1/detail
+Authorization: Bearer {{jetonOuvrier}}
+
+### 2. Alex, sans autorisation, essaie de voir la liste de l'équipe (attendu : 403)
+GET {{url}}/personnes
+Authorization: Bearer {{jetonOuvrier}}
+
+### 3. Alex, sans autorisation, essaie de voir les journées de Jordan (attendu : 403)
+GET {{url}}/personnes/3/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}
+
+### 4. Alex, sans autorisation, essaie de voir les absences (attendu : 403)
+GET {{url}}/absences?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}
+
+### 5. Alex essaie de se donner l'autorisation lui-même (attendu : 403)
+PATCH {{url}}/personnes/1/voit-heures
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "voit_heures": true
+}
+
+### 6. La secrétaire envoie "oui" au lieu de true (attendu : 400)
+PATCH {{url}}/personnes/1/voit-heures
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "voit_heures": "oui"
+}
+
+### 7. La secrétaire oublie le champ (attendu : 400)
+PATCH {{url}}/personnes/1/voit-heures
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{}
+
+### 8. Salarié inexistant (attendu : 404)
+PATCH {{url}}/personnes/999/voit-heures
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "voit_heures": true
+}
+
+### 9. La secrétaire donne l'autorisation à Alex (attendu : 200, "voit_heures": true)
+PATCH {{url}}/personnes/1/voit-heures
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "voit_heures": true
+}
+
+### 10. Alex, avec son ANCIEN jeton, est toujours refusé (attendu : 403 : il doit se reconnecter)
+GET {{url}}/chantiers/1/detail
+Authorization: Bearer {{jetonOuvrier}}
+
+### 11. Alex se reconnecte (attendu : 200, "voit_heures": true dans personne)
+# @name connexionAlexAutorise
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "code": "1234"
+}
+
+### 12. Alex, avec son NOUVEAU jeton, voit le détail d'un chantier (attendu : 200, total_heures 52.75)
+GET {{url}}/chantiers/1/detail
+Authorization: Bearer {{jetonAlexAutorise}}
+
+### 13. Alex voit la liste de l'équipe (attendu : 200)
+GET {{url}}/personnes
+Authorization: Bearer {{jetonAlexAutorise}}
+
+### 14. Alex voit les journées de Jordan (attendu : 200)
+GET {{url}}/personnes/3/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonAlexAutorise}}
+
+### 15. Alex voit les absences (attendu : 200)
+GET {{url}}/absences?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonAlexAutorise}}
+
+### 16. Alex, même autorisé, ne peut pas enregistrer d'absence (attendu : 403)
+PUT {{url}}/absences
+Authorization: Bearer {{jetonAlexAutorise}}
+Content-Type: application/json
+
+{
+  "personne_id": 3,
+  "jour": "2026-10-19",
+  "demi_journee": "matin",
+  "motif": "conges_payes"
+}
+
+### 17. Alex, même autorisé, ne peut pas modifier l'autorisation (attendu : 403)
+PATCH {{url}}/personnes/2/voit-heures
+Authorization: Bearer {{jetonAlexAutorise}}
+Content-Type: application/json
+
+{
+  "voit_heures": true
+}
+
+### 18. FIN : la secrétaire retire l'autorisation d'Alex (attendu : 200, "voit_heures": false)
+# Important : les autres tests de ce fichier supposent qu'Alex n'a PAS l'autorisation.
+PATCH {{url}}/personnes/1/voit-heures
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "voit_heures": false
 }
 
 ########## CODE PERSONNEL (1re connexion) ##########

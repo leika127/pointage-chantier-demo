@@ -3,7 +3,7 @@
   "info": {
     "title": "API Pointage chantier — Peinture Démo",
     "version": "1.0.0",
-    "description": "API de l'application de pointage qui remplace la feuille d'heures papier. Les ouvriers saisissent leurs journées ; la secrétaire consulte les feuilles et gère l'équipe, les absences, les chantiers et les tâches.\n\nToutes les routes, sauf la connexion, demandent un jeton : `Authorization: Bearer <jeton>`. Le jeton est valable 12 heures.\n\nTous les messages d'erreur ont la forme `{ \"erreur\": \"…\" }`."
+    "description": "API de l'application de pointage qui remplace la feuille d'heures papier. Les ouvriers saisissent leurs journées ; la secrétaire consulte les feuilles et gère l'équipe, les absences, les chantiers et les tâches.\n\nUne personne qui a l'autorisation `voit_heures` (par exemple Alex, chef d'équipe) peut aussi **lire** le détail des chantiers et le récapitulatif des heures de l'équipe, sans rien modifier.\n\nToutes les routes, sauf la connexion, demandent un jeton : `Authorization: Bearer <jeton>`. Le jeton est valable 12 heures.\n\nTous les messages d'erreur ont la forme `{ \"erreur\": \"…\" }`."
   },
   "servers": [
     {
@@ -86,7 +86,7 @@
           "Connexion"
         ],
         "summary": "Se connecter avec son code à 4 chiffres",
-        "description": "Route publique (sans jeton). Le jeton renvoyé contient seulement l'id et le rôle.",
+        "description": "Route publique (sans jeton). Le jeton renvoyé contient l'id, le rôle et l'autorisation voit_heures. Si la secrétaire change cette autorisation, la personne doit se reconnecter pour qu'elle s'applique.",
         "requestBody": {
           "required": true,
           "content": {
@@ -116,7 +116,8 @@
                     "id": 1,
                     "prenom": "Alex",
                     "role": "ouvrier",
-                    "code_provisoire": true
+                    "code_provisoire": true,
+                    "voit_heures": false
                   }
                 }
               }
@@ -779,15 +780,37 @@
           "Chantiers"
         ],
         "summary": "Détail d'un chantier : heures par tâche et par ouvrier",
-        "description": "Rôles autorisés : secretaire. Les tâches sont dans l'ordre de leur numéro, les ouvriers par prénom. Seules les tâches et les personnes qui ont des heures sur ce chantier apparaissent.",
+        "description": "Rôles autorisés : secretaire, ou toute personne qui a l'autorisation voit_heures (case cochée par la secrétaire dans « Gérer l'équipe »). Sans dates, renvoie les heures depuis le début du chantier. Avec debut et fin (facultatifs), ne compte que les journées de cette période, bornes comprises. Les tâches sont dans l'ordre de leur numéro, les ouvriers par prénom. Seules les tâches et les personnes qui ont des heures sur la période apparaissent.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "debut",
+            "in": "query",
+            "required": false,
+            "description": "Facultatif. 1er jour de la période (AAAA-MM-JJ). Absent : pas de limite de début.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-19"
+          },
+          {
+            "name": "fin",
+            "in": "query",
+            "required": false,
+            "description": "Facultatif. Dernier jour de la période (AAAA-MM-JJ). Absent : pas de limite de fin.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-23"
           }
         ],
         "responses": {
           "200": {
-            "description": "Les heures du chantier depuis le début, regroupées par tâche et par ouvrier.",
+            "description": "Les heures du chantier sur la période demandée (ou depuis le début), regroupées par tâche et par ouvrier. Si aucune heure : total_heures vaut 0 et les listes sont vides.",
             "content": {
               "application/json": {
                 "schema": {
@@ -825,7 +848,26 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/IdInvalide"
+            "description": "Id invalide, ou date de début ou de fin mal écrite ou qui n'existe pas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "idInvalide": {
+                    "value": {
+                      "erreur": "Ce numéro n’est pas valide."
+                    }
+                  },
+                  "dateInvalide": {
+                    "value": {
+                      "erreur": "Vérifiez les dates de début et de fin."
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NonConnecte"
@@ -955,7 +997,7 @@
           "Personnes"
         ],
         "summary": "Toute l'équipe (actifs d'abord)",
-        "description": "Rôles autorisés : secretaire.",
+        "description": "Rôles autorisés : secretaire, ou toute personne qui a l'autorisation voit_heures (case cochée par la secrétaire dans « Gérer l'équipe »).",
         "responses": {
           "200": {
             "description": "Toute l'équipe, actifs d'abord, puis par prénom.",
@@ -972,7 +1014,8 @@
                     "id": 1,
                     "prenom": "Alex",
                     "role": "ouvrier",
-                    "actif": true
+                    "actif": true,
+                    "voit_heures": true
                   }
                 ]
               }
@@ -1072,7 +1115,7 @@
           "Personnes"
         ],
         "summary": "Journées d'un salarié sur une période, avec leurs lignes",
-        "description": "Rôles autorisés : ouvrier (seulement les siennes), secretaire.",
+        "description": "Rôles autorisés : ouvrier (seulement les siennes, sauf s'il a l'autorisation voit_heures : alors celles de toute l'équipe), secretaire.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
@@ -1321,6 +1364,120 @@
           },
           "400": {
             "$ref": "#/components/responses/IdInvalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonConnecte"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "description": "Salarié introuvable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "example": {
+                  "erreur": "Salarié introuvable."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ErreurServeur"
+          }
+        }
+      }
+    },
+    "/personnes/{id}/voit-heures": {
+      "patch": {
+        "operationId": "changerVoitHeures",
+        "tags": [
+          "Personnes"
+        ],
+        "summary": "Donner ou retirer l'autorisation de voir les heures de l'équipe",
+        "description": "Rôles autorisés : secretaire. La personne concernée doit se reconnecter pour que le changement s'applique.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "voit_heures"
+                ],
+                "properties": {
+                  "voit_heures": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "example": {
+                "voit_heures": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Autorisation enregistrée.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "prenom",
+                    "voit_heures"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "prenom": {
+                      "type": "string"
+                    },
+                    "voit_heures": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "id": 1,
+                  "prenom": "Alex",
+                  "voit_heures": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Id invalide, ou voit_heures absent ou qui n'est pas true / false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "idInvalide": {
+                    "value": {
+                      "erreur": "Ce numéro n’est pas valide."
+                    }
+                  },
+                  "valeurInvalide": {
+                    "value": {
+                      "erreur": "Indiquez true ou false pour voit_heures."
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NonConnecte"
@@ -1695,7 +1852,7 @@
           "Absences"
         ],
         "summary": "Absences sur une période",
-        "description": "Rôles autorisés : secretaire.",
+        "description": "Rôles autorisés : secretaire, ou toute personne qui a l'autorisation voit_heures (case cochée par la secrétaire dans « Gérer l'équipe »).",
         "parameters": [
           {
             "$ref": "#/components/parameters/Debut"
@@ -2073,7 +2230,8 @@
           "id",
           "prenom",
           "role",
-          "actif"
+          "actif",
+          "voit_heures"
         ],
         "properties": {
           "id": {
@@ -2088,6 +2246,10 @@
           },
           "actif": {
             "type": "boolean"
+          },
+          "voit_heures": {
+            "type": "boolean",
+            "description": "true : peut voir les heures de toute l'équipe (détail des chantiers, récapitulatif)."
           }
         }
       },
@@ -2145,7 +2307,8 @@
               "id",
               "prenom",
               "role",
-              "code_provisoire"
+              "code_provisoire",
+              "voit_heures"
             ],
             "properties": {
               "id": {
@@ -2161,6 +2324,10 @@
               "code_provisoire": {
                 "type": "boolean",
                 "description": "true : la personne doit d'abord choisir son propre code."
+              },
+              "voit_heures": {
+                "type": "boolean",
+                "description": "true : l'app affiche le bouton « Heures de l'équipe »."
               }
             }
           }

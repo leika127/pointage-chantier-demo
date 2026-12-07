@@ -5,6 +5,7 @@ CREATE TABLE personne (
   role VARCHAR(20) NOT NULL DEFAULT 'ouvrier' CHECK (role IN ('secretaire', 'ouvrier')),
   actif BOOLEAN NOT NULL DEFAULT TRUE,
   code_provisoire BOOLEAN NOT NULL DEFAULT TRUE,
+  voit_heures BOOLEAN NOT NULL DEFAULT FALSE,
   email VARCHAR(255) CHECK (
     email IS NULL
     OR email LIKE '%_@_%._%'

@@ -36,6 +36,27 @@ const GestionEquipe = ({ connexion, surSessionExpiree }) => {
     chargerEquipe();
   }, [connexion, rechargement, surSessionExpiree]);
 
+  // Donne ou retire l'autorisation de voir les heures de toute l'équipe
+  const changerVoitHeures = async (personne) => {
+    try {
+      const reponse = await fetch(`/api/personnes/${personne.id}/voit-heures`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${connexion.jeton}`,
+        },
+        body: JSON.stringify({ voit_heures: !personne.voit_heures }),
+      });
+      if (reponse.status === 401) {
+        surSessionExpiree();
+        return;
+      }
+      setRechargement(rechargement + 1);
+    } catch {
+      setRechargement(rechargement + 1);
+    }
+  };
+
   const changerEtat = async (personne) => {
     if (personne.actif) {
       const confirmation = window.confirm(
@@ -146,6 +167,7 @@ const GestionEquipe = ({ connexion, surSessionExpiree }) => {
             <th>Prénom</th>
             <th>Rôle</th>
             <th>État</th>
+            <th>Voit les heures</th>
             <th></th>
           </tr>
         </thead>
@@ -156,6 +178,20 @@ const GestionEquipe = ({ connexion, surSessionExpiree }) => {
                 <td className="font-semibold">{personne.prenom}</td>
                 <td>{ROLES[personne.role]}</td>
                 <td>{personne.actif ? 'Actif' : 'Retiré'}</td>
+                <td>
+                  {personne.role === 'secretaire' ? (
+                    'Toujours'
+                  ) : (
+                    <input
+                      type="checkbox"
+                      className="checkbox checkbox-sm checkbox-primary"
+                      checked={personne.voit_heures}
+                      onChange={() => {
+                        changerVoitHeures(personne);
+                      }}
+                    />
+                  )}
+                </td>
                 <td className="text-right">
                   {personneEnCodage === personne.id && (
                     <div className="mb-1 flex justify-end gap-1">

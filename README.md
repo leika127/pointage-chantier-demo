@@ -27,21 +27,23 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 - **Mon jour** : ajouter, modifier ou supprimer des lignes (chantier, tâche, heures au quart d'heure, commentaire). Une journée peut couvrir plusieurs chantiers.
 - Saisie du **temps de route** et du **repas** pour chaque jour.
 - Création d'un **nouveau chantier** directement depuis sa journée.
+- **Chef d'équipe** : un ouvrier autorisé par le secrétariat peut aussi **consulter les heures de l'équipe** (détail des chantiers et récapitulatif des heures), sans rien pouvoir modifier.
 
 ### 🗂️ Secrétariat
 - **Résumé de la semaine** : heures, route et repas par salarié.
 - **Feuilles par salarié** : le détail de la semaine de chaque ouvrier.
 - **Présences et absences** par demi-journée, avec un motif.
-- **Gestion de l'équipe** : ajouter, retirer ou réactiver un salarié, réinitialiser un code.
+- **Gestion de l'équipe** : ajouter, retirer ou réactiver un salarié, réinitialiser un code, et donner à un ouvrier l'autorisation de **voir les heures** de l'équipe.
 - **Gestion des chantiers et des tâches** : ajouter, renommer, désactiver, réactiver.
-- **Détail d'un chantier** : total des heures, par tâche et par ouvrier.
-- **Récapitulatif du mois** par ouvrier, **imprimable** (une page) et **exportable en CSV** pour Excel.
+- **Détail d'un chantier** : total des heures, par tâche et par ouvrier, depuis le début, sur un mois ou sur une semaine, **imprimable**.
+- **Récapitulatif des heures** par ouvrier, sur un mois ou sur une semaine, **imprimable** (une page) et **exportable en CSV** pour Excel.
 
 ## 🔐 Sécurité
 
 - Codes **hachés** avec bcrypt : jamais stockés en clair.
 - Authentification par **jeton JWT**, qui expire au bout de 12 h. L'utilisateur est alors renvoyé vers l'écran de connexion.
 - **Contrôle des rôles** avec un middleware `autoriserRoles` (ouvrier / secrétaire).
+- **Autorisation de consultation** (`voit_heures`) vérifiée par un middleware `autoriserConsultation` : un ouvrier autorisé peut lire les heures de l'équipe, mais jamais les modifier.
 - **Contrôle du propriétaire** : un ouvrier ne peut voir et modifier que **ses propres** journées (sinon : réponse 403).
 - Validation des données côté serveur, et erreurs PostgreSQL interceptées pour renvoyer des messages clairs en français.
 - Secrets (base de données, clé JWT) dans un fichier `.env` qui n'est jamais commité.
@@ -53,7 +55,7 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 | Front-end | React 19, Vite, Tailwind CSS 4, daisyUI 5 |
 | Back-end | Node.js, Express 5, `pg`, bcrypt, jsonwebtoken |
 | Base de données | PostgreSQL (Docker Compose) |
-| Documentation et tests | OpenAPI 3.1 (`swagger.json`, 30 routes), REST Client (`backend/requetes.http`, plus de 130 requêtes de test) |
+| Documentation et tests | OpenAPI 3.1 (`swagger.json`, 31 routes), REST Client (`backend/requetes.http`, plus de 150 requêtes de test) |
 | Outils | Git / GitHub (branches `main`, `dev` et sous-branches, Pull Requests, Conventional Commits), concurrently |
 
 ## 📁 Organisation du projet
@@ -63,7 +65,7 @@ pointage-chantier/
 ├── backend/
 │   ├── server/
 │   │   ├── routes/        # connexion, personnes, lignes, chantiers, taches, totaux, absences
-│   │   ├── middlewares/   # verifierJeton, autoriserRoles, verifierId
+│   │   ├── middlewares/   # verifierJeton, autoriserRoles, autoriserConsultation, verifierId
 │   │   └── outils/
 │   ├── requetes.http      # tests de l'API (extension REST Client de VS Code)
 │   └── .env.exemple       # modèle du fichier .env
@@ -114,6 +116,7 @@ pointage-chantier/
    - Application : http://localhost:5173
 
 5. **Se connecter** avec les comptes de démonstration : par exemple **Alex** (ouvrier) ou **Camille** (secrétaire). Le code de test est `1234`.
+   Pour tester l'accès chef d'équipe : connecté en tant que Camille, cochez « Voit les heures » pour Alex dans « Gérer l'équipe », puis reconnectez-vous avec Alex : le bouton « Heures de l'équipe » apparaît dans « Ma semaine ».
 
 ## 📖 Documentation de l'API
 

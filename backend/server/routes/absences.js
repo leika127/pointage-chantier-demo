@@ -1,10 +1,11 @@
 import express from 'express';
 import pool from '../db.js';
 import autoriserRoles from '../middlewares/autoriserRoles.js';
+import autoriserConsultation from '../middlewares/autoriserConsultation.js';
 
 const routeur = express.Router();
 
-routeur.get('/', autoriserRoles('secretaire'), async (requete, reponse) => {
+routeur.get('/', autoriserConsultation, async (requete, reponse) => {
   if (!requete.query.debut || !requete.query.fin) {
     return reponse
       .status(400)

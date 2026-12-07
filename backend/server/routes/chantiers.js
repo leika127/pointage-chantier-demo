@@ -1,6 +1,7 @@
 import express from 'express';
 import pool from '../db.js';
 import autoriserRoles from '../middlewares/autoriserRoles.js';
+import autoriserConsultation from '../middlewares/autoriserConsultation.js';
 import verifierId from '../middlewares/verifierId.js';
 import premiereLettreMajuscule from '../outils/premiereLettreMajuscule.js';
 
@@ -39,57 +40,62 @@ routeur.get(
   },
 );
 
-routeur.get(
-  '/:id/detail',
-  autoriserRoles('secretaire'),
-  async (requete, reponse) => {
-    const idCible = Number(requete.params.id);
+routeur.get('/:id/detail', autoriserConsultation, async (requete, reponse) => {
+  const idCible = Number(requete.params.id);
+  // Les dates de la période (facultatives) : null si elles sont absentes
+  const debut = requete.query.debut || null;
+  const fin = requete.query.fin || null;
 
-    try {
-      // 1. Le chantier lui-même (404 s'il n'existe pas)
-      const resultatChantier = await pool.query(
-        'SELECT id, nom, actif FROM chantier WHERE id = $1',
-        [idCible],
-      );
-      if (resultatChantier.rows.length === 0) {
-        return reponse.status(404).json({ erreur: 'Chantier introuvable.' });
-      }
-
-      // 2. Les heures par tâche
-      const resultatTaches = await pool.query(
-        'SELECT tache.nom AS tache, SUM(ligne_travail.heures) AS heures FROM ligne_travail JOIN tache ON ligne_travail.tache_id = tache.id WHERE ligne_travail.chantier_id = $1 GROUP BY tache.id, tache.nom ORDER BY tache.id',
-        [idCible],
-      );
-
-      // 3. Les heures par ouvrier
-      const resultatPersonnes = await pool.query(
-        'SELECT personne.prenom, SUM(ligne_travail.heures) AS heures FROM ligne_travail JOIN journee ON ligne_travail.journee_id = journee.id JOIN personne ON journee.personne_id = personne.id WHERE ligne_travail.chantier_id = $1 GROUP BY personne.id, personne.prenom ORDER BY personne.prenom',
-        [idCible],
-      );
-
-      // 4. Le total : on additionne les heures par tâche
-      const totalHeures = resultatTaches.rows.reduce((total, ligne) => {
-        return total + Number(ligne.heures);
-      }, 0);
-
-      return reponse.json({
-        chantier: resultatChantier.rows[0],
-        total_heures: totalHeures,
-        par_tache: resultatTaches.rows.map((ligne) => {
-          return { tache: ligne.tache, heures: Number(ligne.heures) };
-        }),
-        par_personne: resultatPersonnes.rows.map((ligne) => {
-          return { prenom: ligne.prenom, heures: Number(ligne.heures) };
-        }),
-      });
-    } catch (erreur) {
-      console.error(erreur);
-      return reponse.status(500).json({
-        erreur: 'Un problème est survenu. Réessayez dans un instant.',
-      });
+  try {
+    // 1. Le chantier lui-même (404 s'il n'existe pas)
+    const resultatChantier = await pool.query(
+      'SELECT id, nom, actif FROM chantier WHERE id = $1',
+      [idCible],
+    );
+    if (resultatChantier.rows.length === 0) {
+      return reponse.status(404).json({ erreur: 'Chantier introuvable.' });
     }
-  },
-);
+
+    // 2. Les heures par tâche
+    const resultatTaches = await pool.query(
+      'SELECT tache.nom AS tache, SUM(ligne_travail.heures) AS heures FROM ligne_travail JOIN tache ON ligne_travail.tache_id = tache.id JOIN journee ON ligne_travail.journee_id = journee.id WHERE ligne_travail.chantier_id = $1 AND ($2::date IS NULL OR journee.jour >= $2) AND ($3::date IS NULL OR journee.jour <= $3) GROUP BY tache.id, tache.nom ORDER BY tache.id',
+      [idCible, debut, fin],
+    );
+
+    // 3. Les heures par ouvrier
+    const resultatPersonnes = await pool.query(
+      'SELECT personne.prenom, SUM(ligne_travail.heures) AS heures FROM ligne_travail JOIN journee ON ligne_travail.journee_id = journee.id JOIN personne ON journee.personne_id = personne.id WHERE ligne_travail.chantier_id = $1 AND ($2::date IS NULL OR journee.jour >= $2) AND ($3::date IS NULL OR journee.jour <= $3) GROUP BY personne.id, personne.prenom ORDER BY personne.prenom',
+      [idCible, debut, fin],
+    );
+
+    // 4. Le total : on additionne les heures par tâche
+    const totalHeures = resultatTaches.rows.reduce((total, ligne) => {
+      return total + Number(ligne.heures);
+    }, 0);
+
+    return reponse.json({
+      chantier: resultatChantier.rows[0],
+      total_heures: totalHeures,
+      par_tache: resultatTaches.rows.map((ligne) => {
+        return { tache: ligne.tache, heures: Number(ligne.heures) };
+      }),
+      par_personne: resultatPersonnes.rows.map((ligne) => {
+        return { prenom: ligne.prenom, heures: Number(ligne.heures) };
+      }),
+    });
+  } catch (erreur) {
+    // Une date de début ou de fin mal écrite, ou qui n'existe pas
+    if (erreur.code === '22007' || erreur.code === '22008') {
+      return reponse
+        .status(400)
+        .json({ erreur: 'Vérifiez les dates de début et de fin.' });
+    }
+    console.error(erreur);
+    return reponse.status(500).json({
+      erreur: 'Un problème est survenu. Réessayez dans un instant.',
+    });
+  }
+});
 
 routeur.post(
   '/',

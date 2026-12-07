@@ -32,6 +32,15 @@ export const enFrancais = (texteAAAAMMJJ) => {
   });
 };
 
+// Transforme « 2026-10 » en « octobre 2026 », pour l'affichage.
+export const enFrancaisMois = (texteMois) => {
+  const [annee, numeroMois] = texteMois.split('-');
+  return new Date(Number(annee), Number(numeroMois) - 1, 1).toLocaleDateString(
+    'fr-FR',
+    { month: 'long', year: 'numeric' },
+  );
+};
+
 // Transforme « 2026-11 » en { debut: '2026-11-01', fin: '2026-11-30' }.
 export const bornesDuMois = (texteMois) => {
   const [annee, mois] = texteMois.split('-');
@@ -40,5 +49,16 @@ export const bornesDuMois = (texteMois) => {
   return {
     debut: enTexteAAAAMMJJ(premierJour),
     fin: enTexteAAAAMMJJ(dernierJour),
+  };
+};
+
+// Transforme « 2026-10-21 » en { debut: '2026-10-19', fin: '2026-10-23' } (du lundi au vendredi).
+export const bornesDeLaSemaine = (texteDate) => {
+  const [annee, mois, jour] = texteDate.split('-');
+  const date = new Date(Number(annee), Number(mois) - 1, Number(jour));
+  const jours = joursDeLaSemaine(date);
+  return {
+    debut: jours[0],
+    fin: jours[4],
   };
 };
