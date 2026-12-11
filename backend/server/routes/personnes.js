@@ -3,7 +3,9 @@ import bcrypt from 'bcrypt';
 import pool from '../db.js';
 import autoriserRoles from '../middlewares/autoriserRoles.js';
 import autoriserConsultation from '../middlewares/autoriserConsultation.js';
+import limiterConnexion from '../middlewares/limiterConnexion.js';
 import verifierId from '../middlewares/verifierId.js';
+import estJourAutorise from '../outils/estJourAutorise.js';
 
 const routeur = express.Router();
 routeur.param('id', verifierId);
@@ -69,6 +71,12 @@ routeur.get(
 
       return reponse.json(journees);
     } catch (erreur) {
+      // Une date mal écrite, ou qui n'existe pas
+      if (erreur.code === '22007' || erreur.code === '22008') {
+        return reponse
+          .status(400)
+          .json({ erreur: 'Vérifiez les dates de début et de fin.' });
+      }
       console.error(erreur);
       return reponse.status(500).json({
         erreur: 'Un problème est survenu. Réessayez dans un instant.',
@@ -152,6 +160,14 @@ routeur.put(
     }
     try {
       const { route, repas } = requete.body;
+      // Pas dans le futur, et 31 jours en arrière au maximum
+      const jourAutorise = await estJourAutorise(requete.params.jour);
+      if (jourAutorise !== true) {
+        return reponse.status(400).json({
+          erreur:
+            'Vous pouvez saisir aujourd’hui et les 31 derniers jours, pas dans le futur.',
+        });
+      }
       const resultat = await pool.query(
         'INSERT INTO journee (personne_id, jour, route, repas) VALUES ($1, $2, $3, $4) ON CONFLICT (personne_id, jour) DO UPDATE SET route = EXCLUDED.route, repas = EXCLUDED.repas, date_modification = now() RETURNING id, jour, route, repas',
         [requete.params.id, requete.params.jour, route, repas],
@@ -274,9 +290,9 @@ routeur.patch(
 routeur.patch(
   '/moi/code',
   autoriserRoles('ouvrier', 'secretaire'),
+  limiterConnexion,
   async (requete, reponse) => {
-    const { code, email } = requete.body;
-
+    const { code, email, ancien_code } = requete.body;
     if (/^\d{4}$/.test(code) === false) {
       return reponse
         .status(400)
@@ -284,10 +300,61 @@ routeur.patch(
     }
 
     try {
+      // Après la 1re connexion, il faut donner le code actuel (faille 5 de l'audit)
+      const resultatActuel = await pool.query(
+        'SELECT code_hash, code_provisoire FROM personne WHERE id = $1',
+        [requete.utilisateur.id],
+      );
+      const actuel = resultatActuel.rows[0];
+      if (actuel.code_provisoire === false) {
+        const ancienValide =
+          typeof ancien_code === 'string' &&
+          (await bcrypt.compare(ancien_code, actuel.code_hash));
+        if (ancienValide === false) {
+          return reponse
+            .status(400)
+            .json({ erreur: 'Votre code actuel est incorrect.' });
+        }
+      }
       const codeHash = await bcrypt.hash(code, 10);
       const resultat = await pool.query(
-        'UPDATE personne SET code_hash = $1, code_provisoire = false, email = COALESCE($2, email) WHERE id = $3 RETURNING id, prenom, role, code_provisoire',
+        'UPDATE personne SET code_hash = $1, code_provisoire = false, email = COALESCE($2, email), reinit_hash = NULL, reinit_expire = NULL WHERE id = $3 RETURNING id, prenom, role, code_provisoire',
         [codeHash, email || null, requete.utilisateur.id],
+      );
+      return reponse.json(resultat.rows[0]);
+    } catch (erreur) {
+      if (erreur.code === '23514') {
+        return reponse
+          .status(400)
+          .json({ erreur: 'Vérifiez l’adresse e-mail.' });
+      }
+      console.error(erreur);
+      return reponse.status(500).json({
+        erreur: 'Un problème est survenu. Réessayez dans un instant.',
+      });
+    }
+  },
+);
+
+// La secrétaire ajoute, change ou efface son adresse e-mail (pour « Code oublié ? »).
+routeur.patch(
+  '/moi/email',
+  autoriserRoles('secretaire'),
+  async (requete, reponse) => {
+    const { email } = requete.body;
+    if (typeof email !== 'string') {
+      return reponse
+        .status(400)
+        .json({ erreur: 'Indiquez une adresse e-mail.' });
+    }
+
+    // Un champ vide efface l'adresse
+    const adresse = email.trim() === '' ? null : email.trim();
+
+    try {
+      const resultat = await pool.query(
+        'UPDATE personne SET email = $1 WHERE id = $2 RETURNING id, prenom, email',
+        [adresse, requete.utilisateur.id],
       );
       return reponse.json(resultat.rows[0]);
     } catch (erreur) {
@@ -328,7 +395,7 @@ routeur.patch(
 
       // 4. Enregistrer le code haché
       const resultat = await pool.query(
-        'UPDATE personne SET code_hash = $1, code_provisoire = TRUE WHERE id = $2 RETURNING id, prenom',
+        'UPDATE personne SET code_hash = $1, code_provisoire = TRUE, reinit_hash = NULL, reinit_expire = NULL, echecs_connexion = 0, bloque_jusqua = NULL WHERE id = $2 RETURNING id, prenom',
         [codeHash, idCible],
       );
 

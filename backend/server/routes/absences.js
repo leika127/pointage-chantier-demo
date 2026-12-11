@@ -18,6 +18,10 @@ routeur.get('/', autoriserConsultation, async (requete, reponse) => {
     );
     return reponse.json(resultat.rows);
   } catch (erreur) {
+    // Un jour mal écrit, ou qui n'existe pas
+    if (erreur.code === '22007' || erreur.code === '22008') {
+      return reponse.status(400).json({ erreur: 'Vérifiez la date.' });
+    }
     console.error(erreur);
     return reponse
       .status(500)
@@ -34,6 +38,10 @@ routeur.put('/', autoriserRoles('secretaire'), async (requete, reponse) => {
     );
     return reponse.json(resultat.rows[0]);
   } catch (erreur) {
+    // Un jour mal écrit, ou qui n'existe pas
+    if (erreur.code === '22007' || erreur.code === '22008') {
+      return reponse.status(400).json({ erreur: 'Vérifiez la date.' });
+    }
     if (
       erreur.code === '23502' ||
       erreur.code === '23503' ||
@@ -62,6 +70,10 @@ routeur.delete('/', autoriserRoles('secretaire'), async (requete, reponse) => {
     }
     return reponse.status(204).send();
   } catch (erreur) {
+    // Un jour mal écrit, ou qui n'existe pas
+    if (erreur.code === '22007' || erreur.code === '22008') {
+      return reponse.status(400).json({ erreur: 'Vérifiez la date.' });
+    }
     console.error(erreur);
     return reponse
       .status(500)

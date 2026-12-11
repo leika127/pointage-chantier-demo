@@ -86,7 +86,7 @@
           "Connexion"
         ],
         "summary": "Se connecter avec son code à 4 chiffres",
-        "description": "Route publique (sans jeton). Le jeton renvoyé contient l'id, le rôle et l'autorisation voit_heures. Si la secrétaire change cette autorisation, la personne doit se reconnecter pour qu'elle s'applique.",
+        "description": "Route publique (sans jeton). Le jeton renvoyé contient l'id, le rôle et l'autorisation voit_heures. Les droits (actif, rôle, voit_heures) sont ensuite relus dans la base à chaque requête : un changement s'applique tout de suite. 2 limites (faille 3 de l'audit) : au plus 5 codes faux en 15 minutes par adresse IP (les connexions réussies ne comptent pas), et 5 codes faux de suite pour un même compte bloquent ce compte 15 minutes (même le bon code est alors refusé). « Nouveau code » de la secrétaire et le lien « Code oublié ? » débloquent le compte tout de suite.",
         "requestBody": {
           "required": true,
           "content": {
@@ -149,8 +149,251 @@
               }
             }
           },
+          "429": {
+            "description": "Trop d'essais. 2 cas : trop de codes faux depuis cette adresse IP (en-têtes RateLimit et RateLimit-Policy), ou compte bloqué 15 minutes après 5 codes faux de suite (« pour ce compte »).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "adresseIP": {
+                    "summary": "Limite par adresse IP",
+                    "value": {
+                      "erreur": "Trop d’essais. Réessayez dans 15 minutes."
+                    }
+                  },
+                  "compte": {
+                    "summary": "Compte bloqué",
+                    "value": {
+                      "erreur": "Trop d’essais pour ce compte. Réessayez dans 15 minutes."
+                    }
+                  }
+                }
+              }
+            }
+          },
           "500": {
             "$ref": "#/components/responses/ErreurServeur"
+          }
+        }
+      }
+    },
+    "/connexion/code-oublie": {
+      "post": {
+        "operationId": "demanderLienCode",
+        "tags": [
+          "Connexion"
+        ],
+        "summary": "Code oublié : recevoir un lien par e-mail",
+        "description": "Route publique (sans jeton). Si la personne est active et a une adresse e-mail, crée un jeton valable 30 minutes (seule son empreinte SHA-256 est gardée) et envoie le lien APP_URL/?jeton=… par e-mail (Brevo). La réponse est toujours la même, pour ne pas révéler qui a une adresse e-mail. Au plus 3 demandes en 15 minutes par adresse IP.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "personne_id"
+                ],
+                "properties": {
+                  "personne_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "example": {
+                "personne_id": 5
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Demande prise en compte (e-mail envoyé ou non).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "message": "Si une adresse e-mail est enregistrée pour ce compte, un lien vient d’y être envoyé. Pensez à regarder dans les courriers indésirables."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "personne_id absent ou qui n'est pas un nombre.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "example": {
+                  "erreur": "Choisissez votre nom."
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Plus de 3 demandes en 15 minutes depuis cette adresse IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "example": {
+                  "erreur": "Trop de demandes. Réessayez dans 15 minutes."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ErreurServeur"
+          }
+        }
+      }
+    },
+    "/connexion/nouveau-code": {
+      "post": {
+        "operationId": "nouveauCodeParLien",
+        "tags": [
+          "Connexion"
+        ],
+        "summary": "Choisir un nouveau code avec le jeton du lien",
+        "description": "Route publique (sans jeton de connexion). Le jeton du lien doit être valable (30 minutes) ; il est effacé dès que le code est changé : le lien ne sert qu'une fois. code_provisoire passe à false. Au plus 5 échecs en 15 minutes par adresse IP.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jeton",
+                  "code"
+                ],
+                "properties": {
+                  "jeton": {
+                    "type": "string",
+                    "description": "Le jeton lu dans le lien (64 caractères)."
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{4}$"
+                  }
+                }
+              },
+              "example": {
+                "jeton": "3f9a…(64 caractères)",
+                "code": "2468"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nouveau code enregistré.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "message": "C’est noté, Camille : votre nouveau code est enregistré. Vous pouvez vous connecter."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Code qui n'a pas 4 chiffres, ou lien faux, expiré ou déjà utilisé.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "code": {
+                    "value": {
+                      "erreur": "Le code doit contenir 4 chiffres."
+                    }
+                  },
+                  "lien": {
+                    "value": {
+                      "erreur": "Ce lien n’est plus valable. Demandez-en un nouveau avec « Code oublié ? »."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Plus de 5 échecs en 15 minutes depuis cette adresse IP.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "example": {
+                  "erreur": "Trop d’essais. Réessayez dans 15 minutes."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ErreurServeur"
+          }
+        }
+      }
+    },
+    "/sante": {
+      "get": {
+        "operationId": "verifierSante",
+        "tags": [
+          "Connexion"
+        ],
+        "summary": "Vérifier que l'API répond",
+        "description": "Route publique (sans jeton).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "L'API est en ligne.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "message": "API pointage chantier en ligne"
+                }
+              }
+            }
           }
         }
       }
@@ -1162,14 +1405,23 @@
             }
           },
           "400": {
-            "description": "Id invalide, ou date de début ou de fin absente.",
+            "description": "Id invalide, ou date de début ou de fin absente. Ou date mal écrite ou impossible.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Les dates de début et de fin sont obligatoires."
+                "examples": {
+                  "absente": {
+                    "value": {
+                      "erreur": "Les dates de début et de fin sont obligatoires."
+                    }
+                  },
+                  "dateMalEcrite": {
+                    "value": {
+                      "erreur": "Vérifiez les dates de début et de fin."
+                    }
+                  }
                 }
               }
             }
@@ -1193,7 +1445,7 @@
           "Personnes"
         ],
         "summary": "Régler le temps de route et le repas d'une journée",
-        "description": "Rôles autorisés : ouvrier (seulement la sienne). Crée la journée si elle n'existe pas encore, sinon la remplace.",
+        "description": "Rôles autorisés : ouvrier (seulement la sienne). Crée la journée si elle n'existe pas encore, sinon la remplace. Fenêtre de saisie (faille 8) : aujourd'hui et les 31 derniers jours, à l'heure de la France, jamais dans le futur.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
@@ -1242,14 +1494,23 @@
             }
           },
           "400": {
-            "description": "Id invalide ; jour impossible ou illisible ; route négative, absente ou qui n'est pas un nombre ; repas absent.",
+            "description": "Id invalide ; jour impossible ou illisible ; jour hors de la fenêtre de saisie ; route négative, absente ou qui n'est pas un nombre ; repas absent.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Vérifiez le jour, le temps de route et le repas."
+                "examples": {
+                  "saisie": {
+                    "value": {
+                      "erreur": "Vérifiez le jour, le temps de route et le repas."
+                    }
+                  },
+                  "horsFenetre": {
+                    "value": {
+                      "erreur": "Vous pouvez saisir aujourd’hui et les 31 derniers jours, pas dans le futur."
+                    }
+                  }
                 }
               }
             }
@@ -1397,7 +1658,7 @@
           "Personnes"
         ],
         "summary": "Donner ou retirer l'autorisation de voir les heures de l'équipe",
-        "description": "Rôles autorisés : secretaire. La personne concernée doit se reconnecter pour que le changement s'applique.",
+        "description": "Rôles autorisés : secretaire. Le changement s'applique tout de suite côté API (les droits sont relus dans la base à chaque requête).",
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
@@ -1510,8 +1771,8 @@
         "tags": [
           "Personnes"
         ],
-        "summary": "Choisir son propre code (1re connexion)",
-        "description": "Rôles autorisés : ouvrier, secretaire. Modifie la personne du jeton. Un e-mail vide ou absent garde l'ancien e-mail.",
+        "summary": "Choisir ou changer son propre code",
+        "description": "Rôles autorisés : ouvrier, secretaire. Modifie la personne du jeton. Si le code n'est plus provisoire, il faut donner le code actuel dans `ancien_code` (faille 5 de l'audit). Limité à 5 essais ratés par 15 minutes et par adresse IP. Le nouveau code efface aussi un lien « Code oublié ? » en cours (faille 6). Un e-mail vide ou absent garde l'ancien e-mail.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1521,7 +1782,7 @@
               },
               "example": {
                 "code": "2468",
-                "email": "camille@exemple.fr"
+                "ancien_code": "1357"
               }
             }
           }
@@ -1544,14 +1805,135 @@
             }
           },
           "400": {
-            "description": "Le code n'a pas 4 chiffres, ou l'adresse e-mail est mal écrite.",
+            "description": "Le code n'a pas 4 chiffres, le code actuel (`ancien_code`) est absent ou faux, ou l'adresse e-mail est mal écrite.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "codeActuelFaux": {
+                    "value": {
+                      "erreur": "Votre code actuel est incorrect."
+                    }
+                  },
+                  "emailInvalide": {
+                    "value": {
+                      "erreur": "Vérifiez l’adresse e-mail."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonConnecte"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "429": {
+            "description": "Trop d'essais ratés depuis cette adresse IP : attendre la fin des 15 minutes. En-têtes RateLimit et RateLimit-Policy.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
                 "example": {
-                  "erreur": "Vérifiez l’adresse e-mail."
+                  "erreur": "Trop d’essais. Réessayez dans 15 minutes."
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ErreurServeur"
+          }
+        }
+      }
+    },
+    "/personnes/moi/email": {
+      "patch": {
+        "operationId": "changerMonEmail",
+        "tags": [
+          "Personnes"
+        ],
+        "summary": "Ajouter, changer ou effacer son adresse e-mail",
+        "description": "Rôles autorisés : secretaire. Modifie la personne du jeton. Un texte vide efface l'adresse (null).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "description": "L'adresse, ou un texte vide pour l'effacer."
+                  }
+                }
+              },
+              "example": {
+                "email": "camille@exemple.fr"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Adresse enregistrée (ou effacée : email vaut null).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "prenom",
+                    "email"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "prenom": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "id": 5,
+                  "prenom": "Camille",
+                  "email": "camille@exemple.fr"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "email absent, ou adresse mal écrite.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "absent": {
+                    "value": {
+                      "erreur": "Indiquez une adresse e-mail."
+                    }
+                  },
+                  "invalide": {
+                    "value": {
+                      "erreur": "Vérifiez l’adresse e-mail."
+                    }
+                  }
                 }
               }
             }
@@ -1654,7 +2036,7 @@
           "Lignes"
         ],
         "summary": "Ajouter une ligne de travail dans sa journée",
-        "description": "Rôles autorisés : ouvrier (seulement dans sa journée).",
+        "description": "Rôles autorisés : ouvrier (seulement dans sa journée). Fenêtre de saisie (faille 8) : aujourd'hui et les 31 derniers jours, à l'heure de la France, jamais dans le futur. 12 heures au plus par journée, toutes lignes additionnées. Le chantier et la tâche doivent exister et être actifs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1692,14 +2074,43 @@
             }
           },
           "400": {
-            "description": "Personne ou jour absent ; heures hors de 0 à 24 ; chantier ou tâche inexistant.",
+            "description": "Personne ou jour absent ; jour mal écrit ou impossible ; jour hors de la fenêtre de saisie ; plus de 12 h dans la journée ; heures qui ne sont pas un nombre ou hors de 0 à 24 ; chantier ou tâche inexistant ou désactivé.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Vérifiez les heures, le chantier et la tâche."
+                "examples": {
+                  "jourMalEcrit": {
+                    "value": {
+                      "erreur": "Vérifiez la date."
+                    }
+                  },
+                  "horsFenetre": {
+                    "value": {
+                      "erreur": "Vous pouvez saisir aujourd’hui et les 31 derniers jours, pas dans le futur."
+                    }
+                  },
+                  "plusDe12h": {
+                    "value": {
+                      "erreur": "Une journée ne peut pas dépasser 12 heures (déjà 8 h saisies)."
+                    }
+                  },
+                  "chantierFerme": {
+                    "value": {
+                      "erreur": "Ce chantier n’existe pas ou n’est plus actif."
+                    }
+                  },
+                  "tacheFermee": {
+                    "value": {
+                      "erreur": "Cette tâche n’existe pas ou n’est plus active."
+                    }
+                  },
+                  "heures": {
+                    "value": {
+                      "erreur": "Vérifiez les heures, le chantier et la tâche."
+                    }
+                  }
                 }
               }
             }
@@ -1723,7 +2134,7 @@
           "Lignes"
         ],
         "summary": "Modifier une de ses lignes de travail",
-        "description": "Rôles autorisés : ouvrier (seulement ses lignes).",
+        "description": "Rôles autorisés : ouvrier (seulement ses lignes). La ligne doit être d'un jour de la fenêtre de saisie (aujourd'hui et les 31 derniers jours). 12 heures au plus par journée : les autres lignes du jour + la nouvelle valeur. Le chantier et la tâche doivent exister et être actifs.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
@@ -1765,14 +2176,33 @@
             }
           },
           "400": {
-            "description": "Id invalide, heures hors limites, chantier ou tâche inexistant.",
+            "description": "Id invalide ; ligne trop ancienne ; plus de 12 h dans la journée ; heures qui ne sont pas un nombre ou hors limites ; chantier ou tâche inexistant ou désactivé.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Vérifiez les heures, le chantier et la tâche."
+                "examples": {
+                  "tropAncienne": {
+                    "value": {
+                      "erreur": "Vous pouvez modifier aujourd’hui et les 31 derniers jours."
+                    }
+                  },
+                  "plusDe12h": {
+                    "value": {
+                      "erreur": "Une journée ne peut pas dépasser 12 heures (déjà 4 h sur les autres lignes)."
+                    }
+                  },
+                  "chantierFerme": {
+                    "value": {
+                      "erreur": "Ce chantier n’existe pas ou n’est plus actif."
+                    }
+                  },
+                  "heures": {
+                    "value": {
+                      "erreur": "Vérifiez les heures, le chantier et la tâche."
+                    }
+                  }
                 }
               }
             }
@@ -1807,7 +2237,7 @@
           "Lignes"
         ],
         "summary": "Supprimer une de ses lignes de travail",
-        "description": "Rôles autorisés : ouvrier (seulement ses lignes).",
+        "description": "Rôles autorisés : ouvrier (seulement ses lignes). La ligne doit être d'un jour de la fenêtre de saisie (aujourd'hui et les 31 derniers jours).",
         "parameters": [
           {
             "$ref": "#/components/parameters/Id"
@@ -1818,7 +2248,26 @@
             "description": "Ligne supprimée (pas de contenu)."
           },
           "400": {
-            "$ref": "#/components/responses/IdInvalide"
+            "description": "Id invalide, ou ligne trop ancienne.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "idInvalide": {
+                    "value": {
+                      "erreur": "Ce numéro n’est pas valide."
+                    }
+                  },
+                  "tropAncienne": {
+                    "value": {
+                      "erreur": "Vous pouvez modifier aujourd’hui et les 31 derniers jours."
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NonConnecte"
@@ -1886,14 +2335,23 @@
             }
           },
           "400": {
-            "description": "Date de début ou de fin absente.",
+            "description": "Date de début ou de fin absente. Ou date mal écrite ou impossible.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Les dates de début et de fin sont obligatoires."
+                "examples": {
+                  "absente": {
+                    "value": {
+                      "erreur": "Les dates de début et de fin sont obligatoires."
+                    }
+                  },
+                  "dateMalEcrite": {
+                    "value": {
+                      "erreur": "Vérifiez la date."
+                    }
+                  }
                 }
               }
             }
@@ -1951,14 +2409,23 @@
             }
           },
           "400": {
-            "description": "Personne inconnue, jour absent, demi-journée ou motif non autorisé.",
+            "description": "Personne inconnue, jour absent, demi-journée ou motif non autorisé ; jour mal écrit ou impossible.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Vérifiez le jour, la demi-journée et le motif."
+                "examples": {
+                  "saisie": {
+                    "value": {
+                      "erreur": "Vérifiez le jour, la demi-journée et le motif."
+                    }
+                  },
+                  "jourMalEcrit": {
+                    "value": {
+                      "erreur": "Vérifiez la date."
+                    }
+                  }
                 }
               }
             }
@@ -2021,6 +2488,23 @@
           },
           "500": {
             "$ref": "#/components/responses/ErreurServeur"
+          },
+          "400": {
+            "description": "Jour mal écrit ou impossible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                },
+                "examples": {
+                  "jourMalEcrit": {
+                    "value": {
+                      "erreur": "Vérifiez la date."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2065,14 +2549,23 @@
             }
           },
           "400": {
-            "description": "Date de début ou de fin absente.",
+            "description": "Date de début ou de fin absente. Ou date mal écrite ou impossible.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Erreur"
                 },
-                "example": {
-                  "erreur": "Les dates de début et de fin sont obligatoires."
+                "examples": {
+                  "absente": {
+                    "value": {
+                      "erreur": "Les dates de début et de fin sont obligatoires."
+                    }
+                  },
+                  "dateMalEcrite": {
+                    "value": {
+                      "erreur": "Vérifiez les dates de début et de fin."
+                    }
+                  }
                 }
               }
             }
@@ -2136,14 +2629,23 @@
     },
     "responses": {
       "NonConnecte": {
-        "description": "Jeton absent, faux ou expiré.",
+        "description": "Jeton absent, faux ou expiré, ou personne retirée de l'équipe (droits relus dans la base à chaque requête).",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Erreur"
             },
-            "example": {
-              "erreur": "Votre session a expiré. Reconnectez-vous."
+            "examples": {
+              "session": {
+                "value": {
+                  "erreur": "Votre session a expiré. Reconnectez-vous."
+                }
+              },
+              "retire": {
+                "value": {
+                  "erreur": "Votre accès a été retiré. Voyez avec la secrétaire."
+                }
+              }
             }
           }
         }
@@ -2384,6 +2886,11 @@
             ],
             "format": "email",
             "description": "Facultatif (proposé seulement à la secrétaire)."
+          },
+          "ancien_code": {
+            "type": "string",
+            "pattern": "^\\d{4}$",
+            "description": "Code actuel. Obligatoire quand le code n'est plus provisoire ; ignoré à la 1re connexion."
           }
         }
       },

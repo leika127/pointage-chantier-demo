@@ -117,6 +117,17 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
     return String(nombre).replace('.', ',');
   };
 
+  // Protège une cellule du CSV (faille 2 de l'audit) :
+  // - un texte qui commence par = + - @ (ou une tabulation) serait lu comme une FORMULE par Excel :
+  //   on ajoute une apostrophe devant, pour qu'il reste du texte ;
+  // - la cellule est mise entre guillemets, et les guillemets à l'intérieur sont doublés :
+  //   un ; ou un retour à la ligne dans un nom ne casse plus le tableau.
+  const protegerCellule = (valeur) => {
+    const texte = String(valeur);
+    const sansFormule = /^[=+\-@\t\r]/.test(texte) ? `'${texte}` : texte;
+    return `"${sansFormule.replaceAll('"', '""')}"`;
+  };
+
   // Construit le texte du fichier CSV : une ligne par jour, puis la ligne Total.
   const construireCsv = () => {
     const lignes = ['Jour;Heures;Détail;Route;Repas;Absence'];
@@ -159,14 +170,9 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
       const date = `${numeroJour}/${numeroMois}/${annee}`;
 
       lignes.push(
-        [
-          date,
-          enNombreFrancais(heuresDuJour),
-          detail,
-          route,
-          repas,
-          absence,
-        ].join(';'),
+        [date, enNombreFrancais(heuresDuJour), detail, route, repas, absence]
+          .map(protegerCellule)
+          .join(';'),
       );
     });
 
@@ -178,7 +184,9 @@ const RecapMois = ({ connexion, surSessionExpiree }) => {
         enNombreFrancais(totalRoute),
         nbRepas,
         '',
-      ].join(';'),
+      ]
+        .map(protegerCellule)
+        .join(';'),
     );
 
     return lignes.join('\r\n');
