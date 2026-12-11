@@ -9,6 +9,7 @@ const TapezVotreCode = ({
 }) => {
   const [code, setCode] = useState('');
   const [messageErreur, setMessageErreur] = useState(messageDepart);
+  const [messageInfo, setMessageInfo] = useState('');
 
   const envoyerCode = async (evenement) => {
     evenement.preventDefault();
@@ -26,6 +27,29 @@ const TapezVotreCode = ({
         return;
       }
       surConnexion(donnees);
+    } catch {
+      setMessageErreur('Un problème est survenu. Réessayez dans un instant.');
+    }
+  };
+
+  // « Code oublié ? » : demande l'envoi d'un lien par e-mail
+  const demanderLien = async () => {
+    setMessageErreur('');
+    setMessageInfo('');
+    try {
+      const reponse = await fetch('/api/connexion/code-oublie', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personne_id: personne.id }),
+      });
+      const donnees = await reponse.json();
+      if (reponse.ok === false) {
+        setMessageErreur(donnees.erreur);
+        return;
+      }
+      setMessageInfo(
+        `${donnees.message} Si vous n’avez pas d’e-mail enregistré, demandez un nouveau code à la secrétaire.`,
+      );
     } catch {
       setMessageErreur('Un problème est survenu. Réessayez dans un instant.');
     }
@@ -72,6 +96,20 @@ const TapezVotreCode = ({
         >
           Ce n’est pas moi
         </button>
+
+        <button
+          type="button"
+          className="btn btn-link btn-sm mt-2 block"
+          onClick={() => {
+            demanderLien();
+          }}
+        >
+          Code oublié ?
+        </button>
+
+        {messageInfo !== '' && (
+          <p className="mt-3 text-sm text-success">{messageInfo}</p>
+        )}
       </FondLogo>
     </main>
   );

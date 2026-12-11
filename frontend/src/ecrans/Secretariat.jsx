@@ -8,6 +8,7 @@ import GestionChantiers from './GestionChantiers.jsx';
 import GestionTaches from './GestionTaches.jsx';
 import DetailChantier from './DetailChantier.jsx';
 import RecapMois from './RecapMois.jsx';
+import MonCompte from './MonCompte.jsx';
 
 const Secretariat = ({ connexion, surDeconnexion, surSessionExpiree }) => {
   const [decalageSemaines, setDecalageSemaines] = useState(0);
@@ -106,6 +107,7 @@ const Secretariat = ({ connexion, surDeconnexion, surSessionExpiree }) => {
         surSessionExpiree={surSessionExpiree}
       />
       <RecapMois connexion={connexion} surSessionExpiree={surSessionExpiree} />
+      <MonCompte connexion={connexion} surSessionExpiree={surSessionExpiree} />
     </main>
   );
 };

@@ -4,6 +4,7 @@ import TapezVotreCode from './ecrans/TapezVotreCode.jsx';
 import MaSemaine from './ecrans/MaSemaine.jsx';
 import Secretariat from './ecrans/Secretariat.jsx';
 import ChoisirCode from './ecrans/ChoisirCode.jsx';
+import NouveauCodeParLien from './ecrans/NouveauCodeParLien.jsx';
 import logo from './assets/logo-demo.svg';
 
 // Relit la connexion gardée dans le navigateur (après un rechargement de la page).
@@ -19,10 +20,22 @@ const lireConnexionEnregistree = () => {
   }
 };
 
+// Lit le jeton du lien « Code oublié ? » (…/?jeton=…), puis l'efface de la barre d'adresse.
+// Renvoie null s'il n'y a pas de jeton.
+const lireJetonDuLien = () => {
+  const parametres = new URLSearchParams(window.location.search);
+  const jeton = parametres.get('jeton');
+  if (jeton !== null) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+  return jeton;
+};
+
 const App = () => {
   const [personneChoisie, setPersonneChoisie] = useState(null);
   const [connexion, setConnexion] = useState(lireConnexionEnregistree);
   const [messageSession, setMessageSession] = useState('');
+  const [jetonLien, setJetonLien] = useState(lireJetonDuLien);
 
   const choisirPersonne = (personne) => {
     setPersonneChoisie(personne);
@@ -74,6 +87,17 @@ const App = () => {
   };
 
   const afficherEcran = () => {
+    // Ouvert par le lien de l'e-mail « Code oublié ? » : écran du nouveau code
+    if (jetonLien !== null) {
+      return (
+        <NouveauCodeParLien
+          jeton={jetonLien}
+          surTermine={() => {
+            setJetonLien(null);
+          }}
+        />
+      );
+    }
     if (connexion !== null) {
       if (connexion.personne.code_provisoire === true) {
         return (

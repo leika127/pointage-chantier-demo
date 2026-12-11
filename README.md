@@ -23,6 +23,7 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 
 ### 👷 Ouvrier (sur smartphone)
 - Connexion simple : choix de son prénom, puis **code à 4 chiffres**. Le code provisoire est remplacé par un code personnel à la première connexion.
+- Lien **« Code oublié ? »** : un lien de réinitialisation est envoyé par e-mail (valable 30 minutes) à la personne qui a enregistré son adresse.
 - **Ma semaine** : les 5 jours avec le total d'heures, et la navigation de semaine en semaine.
 - **Mon jour** : ajouter, modifier ou supprimer des lignes (chantier, tâche, heures au quart d'heure, commentaire). Une journée peut couvrir plusieurs chantiers.
 - Saisie du **temps de route** et du **repas** pour chaque jour.
@@ -37,15 +38,33 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 - **Gestion des chantiers et des tâches** : ajouter, renommer, désactiver, réactiver.
 - **Détail d'un chantier** : total des heures, par tâche et par ouvrier, depuis le début, sur un mois ou sur une semaine, **imprimable**.
 - **Récapitulatif des heures** par ouvrier, sur un mois ou sur une semaine, **imprimable** (une page) et **exportable en CSV** pour Excel.
+- **Mon compte** : la secrétaire enregistre ou modifie son adresse e-mail, utilisée pour « Code oublié ? ».
 
 ## 🔐 Sécurité
 
+Le projet réel a fait l'objet d'un **audit de sécurité** (tests sur l'application et relecture du code). Toutes les corrections sont reprises dans cette démo.
+
+**Connexion et comptes**
 - Codes **hachés** avec bcrypt : jamais stockés en clair.
 - Authentification par **jeton JWT**, qui expire au bout de 12 h. L'utilisateur est alors renvoyé vers l'écran de connexion.
+- **Limite des essais** : 5 codes faux en 15 minutes par adresse IP (`express-rate-limit`), puis **blocage du compte pendant 15 minutes** après 5 codes faux, même depuis plusieurs appareils.
+- Changer son code exige **l'ancien code**, et passe par la même limite d'essais.
+- « Code oublié ? » : le lien contient un jeton à usage unique, valable 30 minutes, dont **seule l'empreinte SHA-256** est gardée en base. La réponse est toujours la même, pour ne pas révéler qui a une adresse e-mail, et les demandes sont limitées à 3 en 15 minutes. Changer un code rend inutilisable tout lien demandé avant.
+
+**Droits**
 - **Contrôle des rôles** avec un middleware `autoriserRoles` (ouvrier / secrétaire).
+- **Droits relus dans la base à chaque requête** (`verifierJeton`) : un salarié retiré perd l'accès **immédiatement**, même si son jeton est encore valable.
 - **Autorisation de consultation** (`voit_heures`) vérifiée par un middleware `autoriserConsultation` : un ouvrier autorisé peut lire les heures de l'équipe, mais jamais les modifier.
 - **Contrôle du propriétaire** : un ouvrier ne peut voir et modifier que **ses propres** journées (sinon : réponse 403).
-- Validation des données côté serveur, et erreurs PostgreSQL interceptées pour renvoyer des messages clairs en français.
+
+**Données**
+- **Contrôles de saisie** côté serveur : dates vérifiées, saisie limitée à aujourd'hui et aux 31 derniers jours (jamais dans le futur), **12 h maximum par journée**, chantier et tâche obligatoirement existants et actifs.
+- **Export CSV protégé contre l'injection de formules** : une cellule qui commence par `=`, `+`, `-` ou `@` ne peut pas être exécutée par Excel.
+- Erreurs PostgreSQL interceptées pour renvoyer des messages clairs en français.
+
+**Serveur**
+- **En-têtes de sécurité** avec `helmet` (CSP, protection contre l'affichage dans le cadre d'un autre site, `X-Powered-By` retiré…).
+- Requêtes SQL **paramétrées** (pas d'injection SQL).
 - Secrets (base de données, clé JWT) dans un fichier `.env` qui n'est jamais commité.
 
 ## 🛠️ Stack technique
@@ -53,9 +72,9 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 | Partie | Technologies |
 |---|---|
 | Front-end | React 19, Vite, Tailwind CSS 4, daisyUI 5 |
-| Back-end | Node.js, Express 5, `pg`, bcrypt, jsonwebtoken |
+| Back-end | Node.js, Express 5, `pg`, bcrypt, jsonwebtoken, helmet, express-rate-limit |
 | Base de données | PostgreSQL (Docker Compose) |
-| Documentation et tests | OpenAPI 3.1 (`swagger.json`, 31 routes), REST Client (`backend/requetes.http`, plus de 150 requêtes de test) |
+| Documentation et tests | OpenAPI 3.1 (`swagger.json`, 35 routes), REST Client (`backend/requetes.http`, plus de 200 requêtes de test) |
 | Outils | Git / GitHub (branches `main`, `dev` et sous-branches, Pull Requests, Conventional Commits), concurrently |
 
 ## 📁 Organisation du projet
@@ -65,7 +84,7 @@ pointage-chantier/
 ├── backend/
 │   ├── server/
 │   │   ├── routes/        # connexion, personnes, lignes, chantiers, taches, totaux, absences
-│   │   ├── middlewares/   # verifierJeton, autoriserRoles, autoriserConsultation, verifierId
+│   │   ├── middlewares/   # verifierJeton, autoriserRoles, autoriserConsultation, verifierId, limiterConnexion, limiterCodeOublie
 │   │   └── outils/
 │   ├── requetes.http      # tests de l'API (extension REST Client de VS Code)
 │   └── .env.exemple       # modèle du fichier .env
@@ -117,6 +136,7 @@ pointage-chantier/
 
 5. **Se connecter** avec les comptes de démonstration : par exemple **Alex** (ouvrier) ou **Camille** (secrétaire). Le code de test est `1234`.
    Pour tester l'accès chef d'équipe : connecté en tant que Camille, cochez « Voit les heures » pour Alex dans « Gérer l'équipe », puis reconnectez-vous avec Alex : le bouton « Heures de l'équipe » apparaît dans « Ma semaine ».
+   Pour tester « Code oublié ? » : enregistrez une adresse e-mail dans « Mon compte » (Camille), puis cliquez sur « Code oublié ? ». En local, aucun e-mail n'est envoyé : le lien s'affiche dans le terminal du backend.
 
 ## 📖 Documentation de l'API
 

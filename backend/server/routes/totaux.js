@@ -57,6 +57,12 @@ routeur.get(
 
       return reponse.json(totaux);
     } catch (erreur) {
+      // Une date mal écrite, ou qui n'existe pas
+      if (erreur.code === '22007' || erreur.code === '22008') {
+        return reponse
+          .status(400)
+          .json({ erreur: 'Vérifiez les dates de début et de fin.' });
+      }
       console.error(erreur);
       return reponse.status(500).json({
         erreur: 'Un problème est survenu. Réessayez dans un instant.',

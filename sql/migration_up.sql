@@ -1,11 +1,15 @@
 CREATE TABLE personne (
   id SERIAL PRIMARY KEY,
-  prenom VARCHAR(255) NOT NULL CHECK (length(trim(prenom)) > 0),
+  prenom VARCHAR(255) COLLATE "fr-x-icu" NOT NULL CHECK (length(trim(prenom)) > 0),
   code_hash VARCHAR(255) NOT NULL,
   role VARCHAR(20) NOT NULL DEFAULT 'ouvrier' CHECK (role IN ('secretaire', 'ouvrier')),
   actif BOOLEAN NOT NULL DEFAULT TRUE,
   code_provisoire BOOLEAN NOT NULL DEFAULT TRUE,
   voit_heures BOOLEAN NOT NULL DEFAULT FALSE,
+  reinit_hash VARCHAR(64),
+  reinit_expire TIMESTAMPTZ,
+  echecs_connexion INTEGER NOT NULL DEFAULT 0,
+  bloque_jusqua TIMESTAMPTZ,
   email VARCHAR(255) CHECK (
     email IS NULL
     OR email LIKE '%_@_%._%'
@@ -14,7 +18,7 @@ CREATE TABLE personne (
 CREATE UNIQUE INDEX idx_personne_prenom_lower ON personne (lower(prenom));
 CREATE TABLE chantier (
   id SERIAL PRIMARY KEY,
-  nom VARCHAR(255) NOT NULL CHECK (length(trim(nom)) > 0),
+  nom VARCHAR(255) COLLATE "fr-x-icu" NOT NULL CHECK (length(trim(nom)) > 0),
   actif BOOLEAN NOT NULL DEFAULT TRUE,
   cree_par INTEGER NOT NULL REFERENCES personne(id),
   date_creation TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -22,7 +26,7 @@ CREATE TABLE chantier (
 CREATE UNIQUE INDEX idx_chantier_nom_lower ON chantier (lower(nom));
 CREATE TABLE tache (
   id SERIAL PRIMARY KEY,
-  nom VARCHAR(255) NOT NULL CHECK (length(trim(nom)) > 0),
+  nom VARCHAR(255) COLLATE "fr-x-icu" NOT NULL CHECK (length(trim(nom)) > 0),
   actif BOOLEAN NOT NULL DEFAULT TRUE
 );
 CREATE UNIQUE INDEX idx_tache_nom_lower ON tache (lower(nom));

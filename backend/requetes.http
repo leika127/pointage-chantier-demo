@@ -2,6 +2,9 @@
 @jetonOuvrier = {{connexionOuvrier.response.body.$.jeton}}
 @jetonSecretaire = {{connexionSecretaire.response.body.$.jeton}}
 @jetonAlexAutorise = {{connexionAlexAutorise.response.body.$.jeton}}
+# Le jour d'aujourd'hui (AAAA-MM-JJ), calculé par REST Client à chaque envoi :
+# un ouvrier ne peut saisir que les 31 derniers jours (faille 8).
+@aujourdhui = {{$localDatetime 'YYYY-MM-DD'}}
 
 # =====================================================================
 # MODE D'EMPLOI
@@ -411,8 +414,8 @@ Authorization: Bearer {{jetonSecretaire}}
 GET {{url}}/personnes/1/journees?debut=2026-10-22&fin=2026-10-23
 Authorization: Bearer {{jetonSecretaire}}
 
-### Alex règle sa route et son repas du 27 (attendu : 200)
-PUT {{url}}/personnes/1/journees/2026-10-27
+### Alex règle sa route et son repas d'aujourd'hui (attendu : 200)
+PUT {{url}}/personnes/1/journees/{{aujourdhui}}
 Authorization: Bearer {{jetonOuvrier}}
 Content-Type: application/json
 
@@ -422,7 +425,7 @@ Content-Type: application/json
 }
 
 ### Route négative (attendu : 400)
-PUT {{url}}/personnes/1/journees/2026-10-27
+PUT {{url}}/personnes/1/journees/{{aujourdhui}}
 Authorization: Bearer {{jetonOuvrier}}
 Content-Type: application/json
 
@@ -452,7 +455,7 @@ Content-Type: application/json
 }
 
 ### Route qui n'est pas un nombre (attendu : 400)
-PUT {{url}}/personnes/1/journees/2026-10-27
+PUT {{url}}/personnes/1/journees/{{aujourdhui}}
 Authorization: Bearer {{jetonOuvrier}}
 Content-Type: application/json
 
@@ -470,7 +473,7 @@ GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-10-23
 Authorization: Bearer {{jetonSecretaire}}
 
 ### Alex règle la route de Jordan (attendu : 403)
-PUT {{url}}/personnes/3/journees/2026-10-27
+PUT {{url}}/personnes/3/journees/{{aujourdhui}}
 Authorization: Bearer {{jetonOuvrier}}
 Content-Type: application/json
 
@@ -480,7 +483,7 @@ Content-Type: application/json
 }
 
 ### La secrétaire essaie de régler une route (attendu : 403)
-PUT {{url}}/personnes/1/journees/2026-10-27
+PUT {{url}}/personnes/1/journees/{{aujourdhui}}
 Authorization: Bearer {{jetonSecretaire}}
 Content-Type: application/json
 
@@ -498,6 +501,9 @@ Authorization: Bearer {{jetonSecretaire}}
 ### Un ouvrier essaie de voir toute l'équipe (attendu : 403)
 GET {{url}}/personnes
 Authorization: Bearer {{jetonOuvrier}}
+
+# Numéro de Paul dans la base Docker (voir « La secrétaire voit toute l'équipe ») :
+@idPaul = 6
 
 ### La secrétaire ajoute Paul (attendu : 201 la 1re fois)
 POST {{url}}/personnes
@@ -576,18 +582,23 @@ Content-Type: application/json
   "code": "1234"
 }
 
-### Paul se connecte avec son code (attendu : 200, remplacer 7 par l'id renvoyé à la création)
+### Paul se connecte avec son code (attendu : 200)
+# @name connexionPaul
 POST {{url}}/connexion
 Content-Type: application/json
 
 {
-  "personne_id": 7,
+  "personne_id": {{idPaul}},
   "code": "5678"
 }
 
-### La secrétaire retire Paul (attendu : 200 — remplacer 7 par l'id de Paul si besoin)
-PATCH {{url}}/personnes/7/retirer
+### La secrétaire retire Paul (attendu : 200)
+PATCH {{url}}/personnes/{{idPaul}}/retirer
 Authorization: Bearer {{jetonSecretaire}}
+
+### Paul retiré, avec le jeton obtenu AVANT son retrait (attendu : 401 « Votre accès a été retiré… » : l'accès est coupé tout de suite)
+GET {{url}}/personnes/{{idPaul}}/journees?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{connexionPaul.response.body.$.jeton}}
 
 ### La secrétaire essaie de se retirer elle-même (attendu : 400)
 PATCH {{url}}/personnes/5/retirer
@@ -609,12 +620,12 @@ POST {{url}}/connexion
 Content-Type: application/json
 
 {
-  "personne_id": 7,
+  "personne_id": {{idPaul}},
   "code": "5678"
 }
 
-### La secrétaire réactive Paul (attendu : 200 — remplacer 7 par l'id de Paul si besoin)
-PATCH {{url}}/personnes/7/reactiver
+### La secrétaire réactive Paul (attendu : 200)
+PATCH {{url}}/personnes/{{idPaul}}/reactiver
 Authorization: Bearer {{jetonSecretaire}}
 
 ### Liste des salariés après la réactivation (attendu : 200, Paul réapparaît)
@@ -625,12 +636,12 @@ POST {{url}}/connexion
 Content-Type: application/json
 
 {
-  "personne_id": 7,
+  "personne_id": {{idPaul}},
   "code": "5678"
 }
 
 ### Un ouvrier essaie de réactiver un salarié (attendu : 403)
-PATCH {{url}}/personnes/7/reactiver
+PATCH {{url}}/personnes/{{idPaul}}/reactiver
 Authorization: Bearer {{jetonOuvrier}}
 
 ### Réactiver un salarié inexistant (attendu : 404)
@@ -754,7 +765,7 @@ Content-Type: application/json
   "voit_heures": true
 }
 
-### 10. Alex, avec son ANCIEN jeton, est toujours refusé (attendu : 403 : il doit se reconnecter)
+### 10. Alex, avec son ANCIEN jeton, voit déjà le détail (attendu : 200 : les droits sont relus dans la base, plus besoin de se reconnecter)
 GET {{url}}/chantiers/1/detail
 Authorization: Bearer {{jetonOuvrier}}
 
@@ -815,17 +826,143 @@ Content-Type: application/json
   "voit_heures": false
 }
 
+########## CODE OUBLIÉ (secrétaire) ##########
+# À lancer DANS L'ORDRE, après les 2 connexions du haut du fichier.
+# Sur le PC, aucun e-mail n'est envoyé : le lien s'affiche dans le terminal [backend].
+# Le limiteur « code oublié » compte TOUTES les demandes (3 en 15 minutes) :
+# pour recommencer la série, redémarrer le backend (enregistrer un fichier du backend).
+
+### 1. La secrétaire enregistre son e-mail (attendu : 200, avec "email")
+PATCH {{url}}/personnes/moi/email
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "email": "secretaire@exemple.fr"
+}
+
+### 2. Adresse mal écrite (attendu : 400 « Vérifiez l’adresse e-mail. »)
+PATCH {{url}}/personnes/moi/email
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "email": "pas-une-adresse"
+}
+
+### 3. Un ouvrier essaie d'enregistrer un e-mail (attendu : 403)
+PATCH {{url}}/personnes/moi/email
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "email": "alex@exemple.fr"
+}
+
+### 4. Code oublié pour Camille (attendu : 200 + le message ; le LIEN s'affiche dans le terminal [backend])
+POST {{url}}/connexion/code-oublie
+Content-Type: application/json
+
+{
+  "personne_id": 5
+}
+
+### 5. Code oublié pour Jordan, qui n'a pas d'e-mail (attendu : 200, MÊME message ; rien dans le terminal)
+POST {{url}}/connexion/code-oublie
+Content-Type: application/json
+
+{
+  "personne_id": 3
+}
+
+### 6. Nouveau code avec un faux jeton (attendu : 400 « Ce lien n’est plus valable… »)
+POST {{url}}/connexion/nouveau-code
+Content-Type: application/json
+
+{
+  "jeton": "faux-jeton",
+  "code": "1234"
+}
+
+# Copier ici le jeton du lien affiché dans le terminal (la partie après « ?jeton= »).
+# Remettre COLLER_ICI avant un commit.
+@jetonLien = COLLER_ICI
+
+### 7. Nouveau code trop court, avec le vrai jeton (attendu : 400 « Le code doit contenir 4 chiffres. »)
+POST {{url}}/connexion/nouveau-code
+Content-Type: application/json
+
+{
+  "jeton": "{{jetonLien}}",
+  "code": "12"
+}
+
+### 8. Nouveau code avec le vrai jeton (attendu : 200 « C’est noté, Camille… »)
+# On remet 1234, pour ne pas casser les autres tests du fichier.
+POST {{url}}/connexion/nouveau-code
+Content-Type: application/json
+
+{
+  "jeton": "{{jetonLien}}",
+  "code": "1234"
+}
+
+### 9. Le même lien une 2e fois (attendu : 400 : un lien ne sert qu'une fois)
+POST {{url}}/connexion/nouveau-code
+Content-Type: application/json
+
+{
+  "jeton": "{{jetonLien}}",
+  "code": "1234"
+}
+
+### 10. Code oublié sans personne (attendu : 400 « Choisissez votre nom. » ; c'est la 3e demande)
+POST {{url}}/connexion/code-oublie
+Content-Type: application/json
+
+{}
+
+### 11. 4e demande de code oublié en 15 minutes (attendu : 429 « Trop de demandes… »)
+POST {{url}}/connexion/code-oublie
+Content-Type: application/json
+
+{
+  "personne_id": 5
+}
+
 ########## CODE PERSONNEL (1re connexion) ##########
 # On choisit à nouveau « 1234 » pour ne pas casser les connexions des autres tests :
 # le code ne change pas, mais code_provisoire passe à false.
+# Depuis le 09/12/2026 (faille 5) : quand le code n'est plus provisoire, il faut donner
+# le code actuel (ancien_code). Les codes faux comptent dans la limite de 5 essais en 15 min.
 
-### Alex choisit son code personnel (attendu : 200, "code_provisoire": false)
+### Alex choisit son code personnel, en donnant son code actuel (attendu : 200, "code_provisoire": false)
 PATCH {{url}}/personnes/moi/code
 Authorization: Bearer {{jetonOuvrier}}
 Content-Type: application/json
 
 {
-  "code": "1234"
+  "code": "1234",
+  "ancien_code": "1234"
+}
+
+### Changer son code SANS donner le code actuel (attendu : 400 « Votre code actuel est incorrect. »)
+PATCH {{url}}/personnes/moi/code
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "code": "4321"
+}
+
+### Changer son code avec un code actuel FAUX (attendu : 400 « Votre code actuel est incorrect. »)
+PATCH {{url}}/personnes/moi/code
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "code": "4321",
+  "ancien_code": "0000"
 }
 
 ### Code trop court (attendu : 400)
@@ -854,7 +991,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 1,
   "tache_id": 1,
   "heures": 4
@@ -867,7 +1004,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 2,
   "tache_id": 8,
   "heures": 1.25,
@@ -881,7 +1018,7 @@ Content-Type: application/json
 
 {
   "personne_id": 3,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 1,
   "tache_id": 1,
   "heures": 2
@@ -894,7 +1031,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 1,
   "tache_id": 1,
   "heures": 2
@@ -911,7 +1048,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 99,
   "tache_id": 1,
   "heures": 2
@@ -924,7 +1061,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 1,
   "tache_id": 1,
   "heures": 30
@@ -946,7 +1083,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 1,
   "tache_id": 2,
   "heures": 0.5
@@ -968,7 +1105,7 @@ Content-Type: application/json
 
 {
   "personne_id": 1,
-  "jour": "2026-10-27",
+  "jour": "{{aujourdhui}}",
   "chantier_id": 1,
   "tache_id": 2,
   "heures": 1
@@ -1177,4 +1314,392 @@ Authorization: Bearer {{jetonSecretaire}}
 
 ### Un ouvrier essaie de voir les totaux (attendu : 403)
 GET {{url}}/totaux?debut=2026-10-19&fin=2026-10-23
+Authorization: Bearer {{jetonOuvrier}}
+
+########## BLOCAGE PAR COMPTE (faille 3) ##########
+# À lancer DANS L'ORDRE, après la connexion de la secrétaire (haut du fichier) :
+# son jeton reste valable même quand le compteur par adresse IP est plein.
+# PIÈGE : le limiteur par adresse IP (5 échecs / 15 min) compte aussi les codes faux,
+# et TOUTE réponse d'erreur (401, 429…). S'il répond, le message n'a pas « pour ce compte ».
+# Pour le remettre à 0 : Ctrl+C dans le terminal de « npm run dev », puis
+# « taskkill //F //IM node.exe » (un ancien node peut rester caché), puis « npm run dev ».
+# Le blocage du compte, lui, est enregistré dans la base : il reste.
+# Vérifier dans la base (lecture seule) :
+# docker exec pointage_chantier_db psql -U pointage -d pointage_chantier -c "SELECT id, prenom, echecs_connexion, bloque_jusqua > now() AS bloque FROM personne WHERE id = 1;"
+# Après ces tests, Alex a un code provisoire : lancer le 1er test de CODE PERSONNEL pour le remettre normal.
+
+### B1. Alex, code faux : à lancer 5 FOIS, pas plus (attendu : 401 « Code incorrect. Réessayez. »)
+# Au 5e envoi, le terminal du backend affiche « Compte bloqué 15 minutes après 5 codes faux : personne 1 ».
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "code": "0000"
+}
+
+### B2. Après relance du backend : Alex, BON code, mais compte bloqué (attendu : 429 « Trop d’essais pour ce compte… »)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "code": "1234"
+}
+
+### B3. La secrétaire donne un nouveau code à Alex : ça le débloque (attendu : 200)
+PATCH {{url}}/personnes/1/code
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "code": "1234"
+}
+
+### B4. Alex se reconnecte tout de suite (attendu : 200, "code_provisoire": true)
+POST {{url}}/connexion
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "code": "1234"
+}
+
+########## CONTRÔLES DE SAISIE (faille 8) ##########
+# À lancer après les 2 connexions du haut du fichier (secrétaire et Alex).
+
+### S1. Ligne de travail, jour qui n'existe pas (attendu : 400 « Vérifiez la date. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-02-30",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 2
+}
+
+### S2. Ligne de travail, jour qui n'a pas la forme d'une date (attendu : 400 « Vérifiez la date. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "abc",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 2
+}
+
+### S3. Absences, date de début qui n'existe pas (attendu : 400 « Vérifiez la date. »)
+GET {{url}}/absences?debut=2026-02-30&fin=2026-03-06
+Authorization: Bearer {{jetonSecretaire}}
+
+### S4. Enregistrer une absence, jour qui n'existe pas (attendu : 400 « Vérifiez la date. »)
+PUT {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "2026-02-30",
+  "demi_journee": "matin",
+  "motif": "formation"
+}
+
+### S5. Retirer une absence, jour mal écrit (attendu : 400 « Vérifiez la date. »)
+DELETE {{url}}/absences
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "abc",
+  "demi_journee": "matin"
+}
+
+### S6. Totaux, date mal écrite (attendu : 400 « Vérifiez les dates de début et de fin. »)
+GET {{url}}/totaux?debut=abc&fin=2026-10-23
+Authorization: Bearer {{jetonSecretaire}}
+
+### S7. Journées d'Alex, date qui n'existe pas (attendu : 400 « Vérifiez les dates de début et de fin. »)
+GET {{url}}/personnes/1/journees?debut=2026-10-19&fin=2026-02-30
+Authorization: Bearer {{jetonSecretaire}}
+
+### S8. Ligne de travail DEMAIN (attendu : 400 « Vous pouvez saisir aujourd’hui et les 31 derniers jours, pas dans le futur. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' 1 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S9. Ligne de travail il y a 40 jours (attendu : 400, même message)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -40 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S10. Ligne de travail il y a 31 jours, la limite (attendu : 201)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -31 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S11. Route et repas DEMAIN (attendu : 400)
+PUT {{url}}/personnes/1/journees/{{$localDatetime 'YYYY-MM-DD' 1 d}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "route": 30,
+  "repas": true
+}
+
+### S12. Modifier une ligne du 19 octobre (trop ancienne) (attendu : 400 « Vous pouvez modifier aujourd’hui et les 31 derniers jours. »)
+# La ligne 1 des données de test appartient à Alex.
+PUT {{url}}/lignes/1
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 2
+}
+
+### S13. Supprimer une ligne du 19 octobre (trop ancienne) (attendu : 400, même message)
+DELETE {{url}}/lignes/1
+Authorization: Bearer {{jetonOuvrier}}
+
+# --- 12 heures maximum par journée ---
+# Le jour d'avant-hier doit être VIDE pour Alex : lancer S14 à S21 DANS L'ORDRE, une seule fois.
+# S20 et S21 effacent les lignes créées : on peut ensuite tout relancer.
+
+### S14. 8 h avant-hier (attendu : 201)
+# @name ligneHuitHeures
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -2 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 8
+}
+
+### S15. 5 h de plus le même jour : 13 h (attendu : 400 « … (déjà 8 h saisies). »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -2 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 5
+}
+
+### S16. 4 h de plus : 12 h tout juste, la limite (attendu : 201)
+# @name ligneQuatreHeures
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -2 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 4
+}
+
+### S17. Passer la ligne de 8 h à 9 h : 4 + 9 = 13 h (attendu : 400 « … (déjà 4 h sur les autres lignes). »)
+PUT {{url}}/lignes/{{ligneHuitHeures.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 9
+}
+
+### S18. Passer la ligne de 8 h à 7 h : 4 + 7 = 11 h (attendu : 200)
+PUT {{url}}/lignes/{{ligneHuitHeures.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 7
+}
+
+### S19. Heures qui ne sont pas un nombre, en ajout (attendu : 400 « Vérifiez les heures, le chantier et la tâche. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -2 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": "abc"
+}
+
+### S19 bis. Heures qui ne sont pas un nombre, en modification (attendu : 400, même message)
+PUT {{url}}/lignes/{{ligneHuitHeures.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": "abc"
+}
+
+### S20. Nettoyage : supprimer la ligne de S14 (attendu : 204)
+DELETE {{url}}/lignes/{{ligneHuitHeures.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+
+### S21. Nettoyage : supprimer la ligne de S16 (attendu : 204)
+DELETE {{url}}/lignes/{{ligneQuatreHeures.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+
+# --- Chantier ou tâche désactivé ---
+# Lancer S22 à S32 DANS L'ORDRE, une seule fois chacun (les tests « @name » ne se relancent pas).
+# Les lignes sont saisies HIER, avec 1 h seulement (pour rester sous les 12 h).
+
+### S22. Préparation : Alex crée un chantier d'essai (attendu : 201)
+# @name chantierFerme
+POST {{url}}/chantiers
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Essai fermé {{$randomInt 1000 9999}}"
+}
+
+### S23. La secrétaire désactive ce chantier (attendu : 200)
+PATCH {{url}}/chantiers/{{chantierFerme.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### S24. Heures sur le chantier désactivé (attendu : 400 « Ce chantier n’existe pas ou n’est plus actif. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -1 d}}",
+  "chantier_id": {{chantierFerme.response.body.$.id}},
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S25. Préparation : la secrétaire crée une tâche d'essai (attendu : 201)
+# @name tacheFermee
+POST {{url}}/taches
+Authorization: Bearer {{jetonSecretaire}}
+Content-Type: application/json
+
+{
+  "nom": "Essai tâche fermée {{$randomInt 1000 9999}}"
+}
+
+### S26. La secrétaire désactive cette tâche (attendu : 200)
+PATCH {{url}}/taches/{{tacheFermee.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonSecretaire}}
+
+### S27. Heures sur la tâche désactivée (attendu : 400 « Cette tâche n’existe pas ou n’est plus active. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -1 d}}",
+  "chantier_id": 1,
+  "tache_id": {{tacheFermee.response.body.$.id}},
+  "heures": 1
+}
+
+### S28. Heures sur un chantier qui n'existe pas (attendu : 400 « Ce chantier n’existe pas ou n’est plus actif. »)
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -1 d}}",
+  "chantier_id": 999,
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S29. Préparation : 1 h d'Alex hier, chantier 1 et tâche 1 actifs (attendu : 201)
+# @name ligneHier
+POST {{url}}/lignes
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "personne_id": 1,
+  "jour": "{{$localDatetime 'YYYY-MM-DD' -1 d}}",
+  "chantier_id": 1,
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S30. Déplacer cette ligne sur le chantier désactivé (attendu : 400 « Ce chantier n’existe pas ou n’est plus actif. »)
+PUT {{url}}/lignes/{{ligneHier.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": {{chantierFerme.response.body.$.id}},
+  "tache_id": 1,
+  "heures": 1
+}
+
+### S31. Modifier cette ligne en restant sur le chantier 1 (attendu : 200)
+PUT {{url}}/lignes/{{ligneHier.response.body.$.id}}
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "chantier_id": 1,
+  "tache_id": 2,
+  "heures": 1
+}
+
+### S32. Nettoyage : supprimer la ligne d'hier (attendu : 204)
+DELETE {{url}}/lignes/{{ligneHier.response.body.$.id}}
 Authorization: Bearer {{jetonOuvrier}}

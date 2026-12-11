@@ -109,7 +109,7 @@ const GestionEquipe = ({ connexion, surSessionExpiree }) => {
       }
       setCodeEnErreur(false);
       setMessageCode(
-        `Nouveau code enregistré pour ${personne.prenom}. Il devra choisir le sien à sa prochaine connexion.`,
+        `Nouveau code enregistré pour ${personne.prenom}. ${personne.prenom} devra choisir son code à sa prochaine connexion.`,
       );
       setPersonneEnCodage(null);
       setCodeLigne('');
