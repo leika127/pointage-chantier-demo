@@ -1,0 +1,202 @@
+# Intégration continue (CI) de Pointage chantier.
+# À chaque push sur dev ou main, et à chaque Pull Request vers dev ou main,
+# GitHub lance 3 vérifications en parallèle sur une machine Linux neuve.
+# Une PR dont la CI est rouge ne doit pas être fusionnée.
+
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+# La CI lit seulement le code : aucun droit d'écriture sur le dépôt.
+permissions:
+  contents: read
+
+# Un nouveau push sur la même branche annule la vérification précédente, devenue inutile.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1. Frontend : installation exacte, ESLint, construction du site
+  # ---------------------------------------------------------------
+  frontend:
+    name: Frontend (ESLint + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Installer les dépendances (exactement celles du package-lock.json)
+        run: npm ci
+
+      - name: Vérifier le code avec ESLint
+        run: npm run lint
+
+      - name: Construire le site
+        run: npm run build
+
+  # ---------------------------------------------------------------
+  # 2. Backend : installation, syntaxe, failles des dépendances
+  # ---------------------------------------------------------------
+  backend:
+    name: Backend (syntaxe + npm audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier la syntaxe de chaque fichier JavaScript
+        run: |
+          for fichier in $(find server -name '*.js'); do
+            node --check "$fichier"
+          done
+
+      # Seules les dépendances de production (--omit=dev) : nodemon n'y est pas.
+      # La CI échoue pour une faille « high » ou « critical ».
+      - name: Chercher les failles connues des dépendances de production
+        run: npm audit --omit=dev --audit-level=high
+
+  # ---------------------------------------------------------------
+  # 3. Base de données et API : les scripts SQL, puis l'API démarrée
+  # ---------------------------------------------------------------
+  base-et-api:
+    name: Base de données + API (tests de fumée)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18 # même version que Docker
+        env:
+          # Base jetable, détruite à la fin de la CI : ces valeurs ne sont PAS des secrets.
+          POSTGRES_USER: pointage_ci
+          POSTGRES_PASSWORD: base_jetable_ci
+          POSTGRES_DB: pointage_chantier
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pointage_ci -d pointage_chantier"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: pointage_ci
+      PGPASSWORD: base_jetable_ci
+      PGDATABASE: pointage_chantier
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Créer les tables (migration_up.sql)
+        run: psql -v ON_ERROR_STOP=1 -f sql/migration_up.sql
+
+      - name: Charger les données de départ (seed.sql)
+        run: psql -v ON_ERROR_STOP=1 -f sql/seed.sql
+
+      - name: Charger la semaine de test (test.sql)
+        run: psql -v ON_ERROR_STOP=1 -f sql/test/test.sql
+
+      - name: Vérifier que migration_down.sql puis migration_up.sql fonctionnent
+        run: |
+          psql -v ON_ERROR_STOP=1 -f sql/migration_down.sql
+          psql -v ON_ERROR_STOP=1 -f sql/migration_up.sql
+          psql -v ON_ERROR_STOP=1 -f sql/seed.sql
+          psql -v ON_ERROR_STOP=1 -f sql/test/test.sql
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Installer les dépendances de l'API
+        working-directory: backend
+        run: npm ci
+
+      - name: Démarrer l'API en arrière-plan
+        working-directory: backend
+        run: |
+          # JWT_SECRET tiré au hasard à chaque CI : jamais écrit dans le dépôt.
+          export JWT_SECRET="$(openssl rand -hex 48)"
+          export PORT=3001 DB_HOST=localhost DB_PORT=5432 DB_USER=pointage_ci DB_PASSWORD=base_jetable_ci DB_NAME=pointage_chantier
+          nohup node server/server.js > ../api.log 2>&1 &
+          for essai in $(seq 1 30); do
+            if curl -fs http://localhost:3001/api/sante > /dev/null; then
+              echo "API démarrée"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "L'API n'a pas démarré :"
+          cat ../api.log
+          exit 1
+
+      - name: Tests de fumée de l'API
+        run: |
+          API=http://localhost:3001/api
+
+          # attendu CODE URL [options curl…] : vérifie le code HTTP renvoyé
+          attendu() {
+            code=$(curl -s -o reponse.json -w '%{http_code}' "${@:2}")
+            if [ "$code" != "$1" ]; then
+              echo "❌ ${*:2} → $code (attendu : $1)"
+              cat reponse.json
+              exit 1
+            fi
+            echo "✅ ${*:2} → $code"
+          }
+
+          attendu 200 "$API/sante"
+          attendu 200 "$API/connexion/personnes"
+          test "$(jq length reponse.json)" -ge 5
+
+          # La liste publique ne contient que l'id et le prénom (jamais code_hash ni rôle)
+          test "$(jq -c '.[0] | keys' reponse.json)" = '["id","prenom"]'
+
+          attendu 401 -X POST "$API/connexion" -H 'Content-Type: application/json' -d '{"personne_id": 1, "code": "0000"}'
+          attendu 400 -X POST "$API/connexion" -H 'Content-Type: application/json' -d '{"personne_id": "abc", "code": "1234"}'
+          attendu 200 -X POST "$API/connexion" -H 'Content-Type: application/json' -d '{"personne_id": 1, "code": "1234"}'
+          JETON=$(jq -r .jeton reponse.json)
+
+          attendu 401 "$API/totaux?debut=2026-10-19&fin=2026-10-23"
+          attendu 401 "$API/totaux?debut=2026-10-19&fin=2026-10-23" -H "Authorization: Bearer jeton-invente"
+          attendu 403 "$API/totaux?debut=2026-10-19&fin=2026-10-23" -H "Authorization: Bearer $JETON"
+          attendu 200 "$API/personnes/1/journees?debut=2026-10-19&fin=2026-10-23" -H "Authorization: Bearer $JETON"
+          attendu 400 "$API/personnes/1/journees?debut=2026-10-19&fin=2026-02-30" -H "Authorization: Bearer $JETON"
+          attendu 404 "$API/adresse-inconnue"
+
+          # En-têtes de sécurité de helmet (faille 4 de l'audit)
+          curl -sI "$API/sante" | grep -qi '^content-security-policy:'
+          curl -sI "$API/sante" | grep -qi '^strict-transport-security:'
+          if curl -sI "$API/sante" | grep -qi '^x-powered-by:'; then
+            echo "❌ X-Powered-By ne doit pas apparaître"
+            exit 1
+          fi
+          echo "✅ en-têtes de sécurité présents"
+
+      - name: Afficher le journal de l'API en cas d'échec
+        if: failure()
+        run: cat api.log || true
