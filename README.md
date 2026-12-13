@@ -42,7 +42,7 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 
 ## 🔐 Sécurité
 
-Le projet réel a fait l'objet d'un **audit de sécurité** (tests sur l'application et relecture du code). Toutes les corrections sont reprises dans cette démo.
+Le projet réel a fait l'objet d'un **audit de sécurité** (tests sur l'application et relecture du code). Toutes les corrections du code sont reprises dans cette démo. Rapport complet : [`docs/audit.md`](docs/audit.md) ; politique de sécurité : [`docs/SECURITY.md`](docs/SECURITY.md).
 
 **Connexion et comptes**
 - Codes **hachés** avec bcrypt : jamais stockés en clair.
@@ -75,7 +75,7 @@ Le projet réel a fait l'objet d'un **audit de sécurité** (tests sur l'applica
 | Back-end | Node.js, Express 5, `pg`, bcrypt, jsonwebtoken, helmet, express-rate-limit |
 | Base de données | PostgreSQL (Docker Compose) |
 | Documentation et tests | OpenAPI 3.1 (`swagger.json`, 35 routes), REST Client (`backend/requetes.http`, plus de 200 requêtes de test) |
-| Outils | Git / GitHub (branches `main`, `dev` et sous-branches, Pull Requests, Conventional Commits), concurrently |
+| Outils | Git / GitHub (branches `main`, `dev` et sous-branches, Pull Requests, Conventional Commits), GitHub Actions (CI), concurrently |
 
 ## 📁 Organisation du projet
 
@@ -96,9 +96,26 @@ pointage-chantier/
 │   ├── migration_up.sql / migration_down.sql
 │   ├── seed.sql           # données de départ (fictives)
 │   └── test/test.sql      # jeu de données de test (fictif)
+├── docs/
+│   ├── ADR/               # décisions d'architecture
+│   ├── conception/        # MCD et MLD (Merise)
+│   ├── audit.md           # audit de sécurité et corrections
+│   └── SECURITY.md        # politique de sécurité
+├── .github/workflows/ci.yml  # intégration continue (GitHub Actions)
 ├── swagger.json           # documentation OpenAPI de l'API
 └── docker-compose.yml
 ```
+
+## 📚 Documentation du projet
+
+| Fichier | Contenu |
+|---|---|
+| [`docs/conception/MCD.md`](docs/conception/MCD.md) | **MCD** (Merise) : règles de gestion, diagramme entités-associations, cardinalités, dictionnaire des données |
+| [`docs/conception/MLD.md`](docs/conception/MLD.md) | **MLD** : tables, clés primaires et étrangères, contraintes d'intégrité (le MPD est `sql/migration_up.sql`) |
+| [`docs/ADR/`](docs/ADR/README.md) | **décisions d'architecture** (ADR) : une fiche par choix important (contexte, décision, conséquences, solutions écartées) |
+| [`docs/audit.md`](docs/audit.md) | **audit de sécurité** : méthode, points solides, les 8 failles (constat, scénario, correction, test), risques résiduels acceptés |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | **politique de sécurité** : signaler une faille, mesures en place, règles pour les secrets, incidents |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | **intégration continue** : à chaque push et Pull Request vers `dev` ou `main`, ESLint et construction du frontend, syntaxe et `npm audit` du backend, scripts SQL sur un PostgreSQL jetable, puis tests de fumée de l'API |
 
 ## 🚀 Lancer le projet en local
 
