@@ -36,6 +36,9 @@ const MonJour = ({
     useState(false);
   const [nomNouveauChantier, setNomNouveauChantier] = useState('');
   const [messageChantier, setMessageChantier] = useState('');
+  const [formulaireTacheOuvert, setFormulaireTacheOuvert] = useState(false);
+  const [nomNouvelleTache, setNomNouvelleTache] = useState('');
+  const [messageTache, setMessageTache] = useState('');
 
   useEffect(() => {
     const chargerListes = async () => {
@@ -140,6 +143,41 @@ const MonJour = ({
       setFormulaireChantierOuvert(false);
     } catch {
       setMessageChantier('Un problème est survenu. Réessayez dans un instant.');
+    }
+  };
+
+  const creerTache = async () => {
+    setMessageTache('');
+    if (nomNouvelleTache.trim() === '') {
+      setMessageTache('Tapez le nom de la tâche.');
+      return;
+    }
+    try {
+      const reponse = await fetch('/api/taches', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${connexion.jeton}`,
+        },
+        body: JSON.stringify({ nom: nomNouvelleTache }),
+      });
+      if (reponse.status === 401) {
+        surSessionExpiree();
+        return;
+      }
+      const donnees = await reponse.json();
+      if (reponse.ok === false) {
+        setMessageTache(donnees.erreur);
+        return;
+      }
+      // La nouvelle tâche est ajoutée à la fin du menu (les tâches sont rangées par numéro)…
+      setTaches([...taches, donnees]);
+      // …et elle est sélectionnée tout de suite.
+      setTacheId(String(donnees.id));
+      setNomNouvelleTache('');
+      setFormulaireTacheOuvert(false);
+    } catch {
+      setMessageTache('Un problème est survenu. Réessayez dans un instant.');
     }
   };
 
@@ -381,6 +419,55 @@ const MonJour = ({
             );
           })}
         </select>
+
+        {formulaireTacheOuvert ? (
+          <div className="flex flex-col gap-2 rounded-box border border-base-300 p-3">
+            <input
+              type="text"
+              className="input input-bordered w-full"
+              placeholder="Nom de la nouvelle tâche"
+              value={nomNouvelleTache}
+              onChange={(evenement) => {
+                setNomNouvelleTache(evenement.target.value);
+              }}
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  creerTache();
+                }}
+              >
+                Créer
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setFormulaireTacheOuvert(false);
+                  setNomNouvelleTache('');
+                  setMessageTache('');
+                }}
+              >
+                Annuler
+              </button>
+            </div>
+            {messageTache !== '' && (
+              <p className="text-sm text-error">{messageTache}</p>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-link btn-sm self-start px-0"
+            onClick={() => {
+              setFormulaireTacheOuvert(true);
+            }}
+          >
+            + Nouvelle tâche
+          </button>
+        )}
 
         <input
           type="number"

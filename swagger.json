@@ -705,7 +705,7 @@
           "Tâches"
         ],
         "summary": "Créer une tâche",
-        "description": "Rôles autorisés : secretaire. Le nom est nettoyé : espaces autour retirés et 1re lettre en majuscule, le reste est gardé tel quel (« sarl Dupuis » → « Sarl Dupuis », « SARL Dupuis » reste « SARL Dupuis »).",
+        "description": "Rôles autorisés : ouvrier, secretaire (depuis le 16/12/2026, un ouvrier peut créer une tâche depuis « Mon jour », comme un chantier ; renommer et désactiver restent réservés à la secrétaire). Le nom est nettoyé : espaces autour retirés et 1re lettre en majuscule, le reste est gardé tel quel (« sarl Dupuis » → « Sarl Dupuis », « SARL Dupuis » reste « SARL Dupuis »).",
         "requestBody": {
           "required": true,
           "content": {
