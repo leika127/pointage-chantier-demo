@@ -27,7 +27,7 @@ J'ai mené le projet **de A à Z**, en solo, en parallèle de ma formation à Ad
 - **Ma semaine** : les 5 jours avec le total d'heures, et la navigation de semaine en semaine.
 - **Mon jour** : ajouter, modifier ou supprimer des lignes (chantier, tâche, heures au quart d'heure, commentaire). Une journée peut couvrir plusieurs chantiers.
 - Saisie du **temps de route** et du **repas** pour chaque jour.
-- Création d'un **nouveau chantier** directement depuis sa journée.
+- Création d'un **nouveau chantier** ou d'une **nouvelle tâche** directement depuis sa journée (renommer et désactiver restent réservés au secrétariat).
 - **Chef d'équipe** : un ouvrier autorisé par le secrétariat peut aussi **consulter les heures de l'équipe** (détail des chantiers et récapitulatif des heures), sans rien pouvoir modifier.
 
 ### 🗂️ Secrétariat

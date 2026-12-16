@@ -39,27 +39,33 @@ routeur.get(
   },
 );
 
-routeur.post('/', autoriserRoles('secretaire'), async (requete, reponse) => {
-  try {
-    const { nom } = requete.body;
-    const resultat = await pool.query(
-      'INSERT INTO tache (nom) VALUES ($1) RETURNING id, nom',
-      [premiereLettreMajuscule(nom)],
-    );
-    return reponse.status(201).json(resultat.rows[0]);
-  } catch (erreur) {
-    if (erreur.code === '23505') {
-      return reponse.status(409).json({ erreur: 'Cette tâche existe déjà.' });
+routeur.post(
+  '/',
+  autoriserRoles('ouvrier', 'secretaire'),
+  async (requete, reponse) => {
+    try {
+      const { nom } = requete.body;
+      const resultat = await pool.query(
+        'INSERT INTO tache (nom) VALUES ($1) RETURNING id, nom',
+        [premiereLettreMajuscule(nom)],
+      );
+      return reponse.status(201).json(resultat.rows[0]);
+    } catch (erreur) {
+      if (erreur.code === '23505') {
+        return reponse.status(409).json({ erreur: 'Cette tâche existe déjà.' });
+      }
+      if (erreur.code === '23514' || erreur.code === '23502') {
+        return reponse.status(400).json({ erreur: 'Le nom est obligatoire.' });
+      }
+      console.error(erreur);
+      return reponse
+        .status(500)
+        .json({
+          erreur: 'Un problème est survenu. Réessayez dans un instant.',
+        });
     }
-    if (erreur.code === '23514' || erreur.code === '23502') {
-      return reponse.status(400).json({ erreur: 'Le nom est obligatoire.' });
-    }
-    console.error(erreur);
-    return reponse
-      .status(500)
-      .json({ erreur: 'Un problème est survenu. Réessayez dans un instant.' });
-  }
-});
+  },
+);
 
 routeur.patch(
   '/:id/desactiver',

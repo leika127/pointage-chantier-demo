@@ -296,14 +296,42 @@ Content-Type: application/json
 {
 }
 
-### Un ouvrier essaie de créer une tâche (attendu : 403)
+### Un ouvrier crée une tâche depuis « Mon jour » (attendu : 201, nom différent à chaque fois)
+# Depuis le 16/12/2026, les ouvriers peuvent créer une tâche, comme un chantier (demande d'Alex).
+# @name tacheOuvrier
 POST {{url}}/taches
 Authorization: Bearer {{jetonOuvrier}}
 Content-Type: application/json
 
 {
-  "nom": "Tâche interdite"
+  "nom": "tâche ouvrier {{$randomInt 1000 9999}}"
 }
+
+### La même tâche une 2e fois (attendu : 409 « Cette tâche existe déjà. »)
+POST {{url}}/taches
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "{{tacheOuvrier.response.body.$.nom}}"
+}
+
+### Un ouvrier essaie de renommer une tâche (attendu : 403 : renommer reste réservé à la secrétaire)
+PATCH {{url}}/taches/{{tacheOuvrier.response.body.$.id}}/renommer
+Authorization: Bearer {{jetonOuvrier}}
+Content-Type: application/json
+
+{
+  "nom": "Renommée par un ouvrier"
+}
+
+### Un ouvrier essaie de désactiver une tâche (attendu : 403)
+PATCH {{url}}/taches/{{tacheOuvrier.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonOuvrier}}
+
+### Nettoyage : la secrétaire désactive la tâche de l'ouvrier (attendu : 200)
+PATCH {{url}}/taches/{{tacheOuvrier.response.body.$.id}}/desactiver
+Authorization: Bearer {{jetonSecretaire}}
 
 ### Préparation : créer une tâche d'essai (attendu : 201, nom différent à chaque fois)
 # @name tacheATester
